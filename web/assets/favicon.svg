@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="6" fill="#15202b"/>
+  <!-- Side view: body sweeping up into the cabin, with an arch cut out over
+       each wheel so the wheels stay distinct from the body. -->
+  <path d="M3.4 19.6v-3.6c0-.72.5-1.35 1.2-1.5l3.5-.78 2.62-2.95a2.6 2.6 0 0 1 1.94-.87h5.72c.7 0 1.38.28 1.87.79l2.66 2.74 3.6.79c.7.15 1.19.77 1.19 1.49v3.89c0 .5-.4.9-.9.9h-1.45a3 3 0 0 0-6 0h-7.6a3 3 0 0 0-6 0H4.3a.9.9 0 0 1-.9-.9z" fill="#13de18"/>
+  <!-- Windows -->
+  <path d="M12.5 11.3h2.45v2.85h-4.98zM16.4 11.3h2.6c.2 0 .4.08.55.23l2.35 2.62H16.4z" fill="#15202b"/>
+  <!-- Wheels: filled circles seated in the arches -->
+  <circle cx="8.75" cy="20.5" r="2.5" fill="#13de18"/>
+  <circle cx="22.35" cy="20.5" r="2.5" fill="#13de18"/>
+</svg>

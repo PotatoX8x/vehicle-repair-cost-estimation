@@ -1,0 +1,60 @@
+[project]
+name = "vehicle-repair-cost-estimation"
+version = "0.1.0"
+description = "Web service for damage assessment of auction vehicles using computer vision"
+requires-python = ">=3.12"
+
+# pip install --group <name> (pip 25.1+). torch and torchvision are installed
+# first, from the PyTorch index for the hardware, so ultralytics does not
+# resolve its own build:
+#   pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+[dependency-groups]
+api = [
+    "fastapi==0.165.0",
+    "uvicorn==0.54.0",
+    "python-multipart==0.0.34",
+    "pydantic==2.14.4",
+    "PyYAML==6.0.4",
+    "python-dotenv==1.2.4",
+    "rich==15.0.0",
+    "slowapi==0.1.10",
+    "SQLAlchemy==2.1.9",
+    "psycopg[binary]==3.3.9",
+    "celery==5.7.0",
+    "redis==8.1.0",
+    "boto3==1.44.9",
+    "pillow==13.0.0",
+]
+# Also what training needs; YOLO26 weights need ultralytics 8.4+
+worker = [
+    {include-group = "api"},
+    "numpy==2.5.5",
+    "scipy==1.18.1",
+    "opencv-python-headless==5.1.0.95",
+    "ultralytics==8.4.216",
+]
+dev = [
+    {include-group = "worker"},
+    "pytest==9.2.0",
+    "httpx==0.28.1",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# zip(strict=...) everywhere adds noise to the ported vision code
+ignore = ["B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# The body-style table is aligned in columns on purpose
+"src/vision/templates.py" = ["E501"]

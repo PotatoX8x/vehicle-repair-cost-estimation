@@ -1,0 +1,83 @@
+api:
+  title: Vehicle Repair Cost Estimation API
+  version: 0.1.0
+  allowed_origins: ${ALLOWED_ORIGINS:-http://localhost:8000}
+  max_upload_mb: 10
+  max_photos: 30
+  # Larger images are rejected outright
+  max_megapixels: 50
+  rate_limit:
+    default: ${RATE_LIMIT_DEFAULT:-120/minute}
+    create: ${RATE_LIMIT_CREATE:-10/minute}
+
+database:
+  url: ${DATABASE_URL:-postgresql+psycopg://vrce:vrce@localhost:5432/vrce}
+
+# SeaweedFS S3 gateway. Credentials are ignored while the gateway runs without
+# an identity config, but boto3 still needs some values to sign requests
+storage:
+  endpoint_url: ${S3_ENDPOINT_URL:-http://localhost:8333}
+  bucket: ${S3_BUCKET:-vrce}
+  access_key: ${S3_ACCESS_KEY:-local}
+  secret_key: ${S3_SECRET_KEY:-local}
+  region: us-east-1
+
+queue:
+  broker_url: ${REDIS_URL:-redis://localhost:6379/0}
+
+vision:
+  # Weights come from the training pipeline (--stages promote); conf is the
+  # threshold from the model card, models/<name>.json
+  parts:
+    weights: ${PROJECT_ROOT}/models/parts.pt
+    conf: 0.55
+    imgsz: 640
+    # model: class name in the weights; name: UI label
+    # pose: template class for the pose fit (Bumper, Headlight, Rear light, Hood,
+    #   Windscreen, Rear glass, Mirror, Door, Trunk, Wheel); defaults to name
+    # side, end: where the class name already puts the part; the fit keeps to it
+    classes:
+      - {model: front_bumper, name: Front bumper, pose: Bumper, end: front, color: [255, 140, 0]}
+      - {model: back_bumper, name: Rear bumper, pose: Bumper, end: rear, color: [255, 140, 0]}
+      - {model: hood, name: Hood, pose: Hood, color: [19, 222, 24]}
+      - {model: front_glass, name: Windscreen, pose: Windscreen, color: [80, 190, 255]}
+      - {model: back_glass, name: Rear glass, pose: Rear glass, color: [140, 120, 255]}
+      - {model: trunk, name: Trunk, pose: Trunk, color: [150, 90, 40]}
+      - {model: tailgate, name: Tailgate, pose: Trunk, color: [150, 90, 40]}
+      - {model: front_light, name: Headlight, pose: Headlight, end: front, color: [255, 220, 60]}
+      - {model: front_left_light, name: Front left headlight, pose: Headlight, side: left, end: front, color: [255, 220, 60]}
+      - {model: front_right_light, name: Front right headlight, pose: Headlight, side: right, end: front, color: [255, 220, 60]}
+      - {model: back_light, name: Rear light, pose: Rear light, end: rear, color: [220, 40, 40]}
+      - {model: back_left_light, name: Rear left light, pose: Rear light, side: left, end: rear, color: [220, 40, 40]}
+      - {model: back_right_light, name: Rear right light, pose: Rear light, side: right, end: rear, color: [220, 40, 40]}
+      - {model: left_mirror, name: Left mirror, pose: Mirror, side: left, color: [0, 210, 190]}
+      - {model: right_mirror, name: Right mirror, pose: Mirror, side: right, color: [0, 210, 190]}
+      - {model: front_door, name: Front door, pose: Door, end: front, color: [230, 60, 200]}
+      - {model: back_door, name: Rear door, pose: Door, end: rear, color: [230, 60, 200]}
+      - {model: front_left_door, name: Front left door, pose: Door, side: left, end: front, color: [230, 60, 200]}
+      - {model: front_right_door, name: Front right door, pose: Door, side: right, end: front, color: [230, 60, 200]}
+      - {model: back_left_door, name: Rear left door, pose: Door, side: left, end: rear, color: [230, 60, 200]}
+      - {model: back_right_door, name: Rear right door, pose: Door, side: right, end: rear, color: [230, 60, 200]}
+      - {model: wheel, name: Wheel, pose: Wheel, color: [255, 180, 210]}
+
+  # Each damage goes to the part it overlaps most, or to one of its 'parts'
+  # (pose classes) whenever that overlaps it at all. Remove the block to skip
+  # the stage
+  damage:
+    weights: ${PROJECT_ROOT}/models/damage.pt
+    conf: 0.38
+    imgsz: 1024
+    classes:
+      - {model: dent, name: Dent, color: [255, 64, 64]}
+      - {model: scratch, name: Scratch, color: [255, 214, 0]}
+      - {model: crack, name: Crack, color: [255, 120, 0]}
+      - {model: glass_shatter, name: Glass shatter, color: [0, 200, 255], parts: [Windscreen, Rear glass]}
+      - {model: lamp_broken, name: Broken lamp, color: [200, 80, 255], parts: [Headlight, Rear light]}
+      - {model: tire_flat, name: Flat tyre, color: [120, 255, 80], parts: [Wheel]}
+
+logging:
+  level: ${LOG_LEVEL:-info}
+  rich_tracebacks: true
+  show_time: true
+  show_level: true
+  show_path: false

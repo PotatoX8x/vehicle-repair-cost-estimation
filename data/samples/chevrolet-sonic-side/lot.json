@@ -1,0 +1,76 @@
+{
+  "format": "vrce-lot",
+  "version": 1,
+  "lot": {
+    "year": 2014,
+    "make": "Chevrolet",
+    "model": "Sonic",
+    "trim": "LT sedan",
+    "odometer": 61000,
+    "odometer_unit": "mi",
+    "odometer_status": "actual",
+    "title_type": "salvage",
+    "primary_damage": "side",
+    "run_and_drive": true,
+    "keys_present": true,
+    "airbags_deployed": true,
+    "est_retail_value": 9500,
+    "current_bid": 1400,
+    "auction": "other",
+    "lot_number": "SAMPLE-002",
+    "destination_country": "UA",
+    "description": "Red sedan after a side impact on the right. Front right door caved in and creased, rear right door pushed in at its front edge, right sill crushed between the wheels. Side curtain airbags deployed. Front end, hood, right headlight and both right wheels look undamaged."
+  },
+  "photos": [
+    {
+      "file": "01-front-right.jpg",
+      "view": "front right",
+      "caption": "Both right doors and the sill pushed in; curtain airbags visible through the windows"
+    }
+  ],
+  "expected": {
+    "annotated_by": "Visual check of the photo by the project author; not an appraiser's report.",
+    "damaged_parts": [
+      {
+        "part": "front right door",
+        "severity": "severe",
+        "photos": ["01-front-right.jpg"],
+        "note": "Caved in over most of its lower half, creased, paint scraped"
+      },
+      {
+        "part": "rear right door",
+        "severity": "moderate",
+        "photos": ["01-front-right.jpg"],
+        "note": "Pushed in along its front edge and bottom"
+      },
+      {
+        "part": "right sill",
+        "severity": "severe",
+        "photos": ["01-front-right.jpg"],
+        "note": "Crushed between the wheels; not a class of the part model"
+      },
+      {
+        "part": "side curtain airbags",
+        "severity": "severe",
+        "photos": ["01-front-right.jpg"],
+        "note": "Deployed, seen through the right windows"
+      }
+    ],
+    "not_visible": [
+      "B-pillar (likely deformed given the door intrusion)",
+      "left side",
+      "rear end"
+    ],
+    "undamaged_parts": ["front bumper", "hood", "windscreen", "front right headlight", "right mirror", "front right fender", "front right wheel", "rear right wheel"]
+  },
+  "source": {
+    "author": "Jeangagnon",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "files": {
+      "01-front-right.jpg": "https://commons.wikimedia.org/wiki/File:90e_Avenue,_LaSalle_-_12.jpg"
+    },
+    "changes": "Scaled to 1280 px wide; licence plate pixelated. The changed photo is under the same licence."
+  },
+  "notes": "Photo, make, model, body, colour and the damage are real. The year, trim, mileage, title, prices and lot number are made up so that every form field has a value; there is no VIN on purpose."
+}

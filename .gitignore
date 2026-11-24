@@ -3,6 +3,10 @@ __pycache__/
 *.pyc
 .env
 .pytest_cache/
-models/*.pt
+models/
+models/pretrained/
 runs/
-data/
+/data/*
+!/data/samples/
+.ruff_cache/
+/docs

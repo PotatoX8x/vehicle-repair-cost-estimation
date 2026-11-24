@@ -1,0 +1,152 @@
+import json
+import uuid
+
+from src.db.models import Assessment
+from tests.conftest import image_bytes
+
+
+def post(client, files, lot=None):
+    data = {"lot": json.dumps(lot)} if lot is not None else {}
+    return client.post("/api/v1/assessments", files=files, data=data)
+
+
+def jpeg(name="car.jpg", **kwargs):
+    return ("photos", (name, image_bytes("JPEG", **kwargs), "image/jpeg"))
+
+
+def test_create_stores_photos_and_queues_the_job(client, services):
+    response = post(client, [jpeg("a.jpg"), jpeg("b.jpg")], {"make": "Toyota", "year": 2019})
+
+    assert response.status_code == 202
+    body = response.json()
+    assessment_id = uuid.UUID(body["id"])
+    assert body["status"] == "queued"
+    assert services.job_queue.queued == [assessment_id]
+    assert len(services.file_store.objects) == 2
+
+    with services.session_factory() as session:
+        assessment = session.get(Assessment, assessment_id)
+        assert [p.filename for p in assessment.photos] == ["a.jpg", "b.jpg"]
+        assert assessment.lot["make"] == "Toyota"
+        assert set(assessment.stages.values()) == {"pending"}
+
+
+def test_get_returns_progress_photos_and_lot(client):
+    created = post(client, [jpeg()], {"make": "Ford", "model": "Fusion", "year": 2017}).json()
+
+    response = client.get(f"/api/v1/assessments/{created['id']}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "2017 Ford Fusion"
+    assert [stage["name"] for stage in body["stages"]] == [
+        "photos", "vehicle", "parts", "damage", "cost", "advice",
+    ]
+    assert body["photos"][0]["width"] == 32
+    assert body["lot"]["destination_country"] == "UA"
+
+
+def test_photo_download_returns_the_stored_bytes(client):
+    created = post(client, [jpeg()]).json()
+    photo = client.get(f"/api/v1/assessments/{created['id']}").json()["photos"][0]
+
+    response = client.get(photo["url"])
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.content == image_bytes("JPEG")
+
+
+def test_photo_of_another_assessment_is_not_served(client):
+    first = post(client, [jpeg()]).json()
+    second = post(client, [jpeg()]).json()
+    photo_id = client.get(f"/api/v1/assessments/{first['id']}").json()["photos"][0]["id"]
+
+    response = client.get(f"/api/v1/assessments/{second['id']}/photos/{photo_id}")
+
+    assert response.status_code == 404
+
+
+def test_unknown_assessment_is_404(client):
+    assert client.get(f"/api/v1/assessments/{uuid.uuid4()}").status_code == 404
+
+
+def test_type_comes_from_the_file_not_the_header(client):
+    response = client.post(
+        "/api/v1/assessments",
+        files=[("photos", ("fake.jpg", b"not an image at all", "image/jpeg"))],
+    )
+
+    assert response.status_code == 415
+
+
+def test_unsupported_format_is_415(client):
+    response = client.post(
+        "/api/v1/assessments",
+        files=[("photos", ("car.gif", image_bytes("GIF"), "image/gif"))],
+    )
+
+    assert response.status_code == 415
+    assert "GIF" in response.json()["detail"]
+
+
+def test_too_many_photos_is_400(client):
+    response = post(client, [jpeg(f"{i}.jpg") for i in range(4)])
+
+    assert response.status_code == 400
+
+
+def test_too_many_pixels_is_413(client):
+    response = post(client, [jpeg(width=1200, height=1000)])
+
+    assert response.status_code == 413
+
+
+def test_invalid_lot_is_422_with_field_errors(client):
+    response = post(client, [jpeg()], {"vin": "TOO-SHORT", "year": 1800})
+
+    assert response.status_code == 422
+    fields = {tuple(error["loc"]) for error in response.json()["detail"]}
+    assert ("vin",) in fields and ("year",) in fields
+
+
+def test_unknown_lot_field_is_rejected(client):
+    response = post(client, [jpeg()], {"colour": "red"})
+
+    assert response.status_code == 422
+
+
+def test_queue_outage_fails_the_assessment_and_returns_503(client, services):
+    services.job_queue.fail = True
+
+    response = post(client, [jpeg()])
+
+    assert response.status_code == 503
+    with services.session_factory() as session:
+        (assessment,) = session.query(Assessment).all()
+        assert assessment.status == "failed"
+
+
+def test_list_shows_recent_first_with_photo_counts(client):
+    post(client, [jpeg()], {"make": "Kia"})
+    post(client, [jpeg(), jpeg("b.jpg")], {"make": "Audi"})
+
+    body = client.get("/api/v1/assessments").json()
+
+    assert [(item["title"], item["photo_count"]) for item in body] == [("Audi", 2), ("Kia", 1)]
+
+
+def test_reference_lists_choices_and_stages(client):
+    body = client.get("/api/v1/reference").json()
+
+    assert {"value": "salvage", "label": "Salvage"} in body["title_types"]
+    assert body["stages"][0] == {"name": "photos", "label": "Load photos"}
+    assert body["part_colors"] == {"Bumper": "#ff8c00"}
+    # The test settings have no damage model
+    assert body["damage_colors"] == {}
+
+
+def test_health_reports_the_database(client):
+    body = client.get("/api/health").json()
+
+    assert body == {"status": "ok", "version": "9.9.9", "database": "ok"}

@@ -1,0 +1,133 @@
+"""Builds the object graph for the two processes: the API and the worker.
+
+The API never loads a model; only the worker does. Tests build the same
+dataclasses by hand with in-memory replacements.
+"""
+
+from dataclasses import dataclass
+
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from src.db.session import init_db, make_engine, make_session_factory
+from src.jobs.queue import CeleryJobQueue, JobQueue
+from src.pipeline.runner import PipelineRunner
+from src.storage.file_store import FileStore, S3FileStore
+
+
+@dataclass
+class AppServices:
+    config: dict
+    engine: Engine
+    session_factory: sessionmaker[Session]
+    file_store: FileStore
+    job_queue: JobQueue
+
+    def startup(self) -> None:
+        init_db(self.engine)
+        self.file_store.ensure_bucket()
+
+
+@dataclass
+class WorkerServices:
+    config: dict
+    engine: Engine
+    session_factory: sessionmaker[Session]
+    file_store: FileStore
+    runner: PipelineRunner
+
+
+def build_file_store(config: dict) -> S3FileStore:
+    block = config["storage"]
+    return S3FileStore(
+        endpoint_url=block["endpoint_url"],
+        bucket=block["bucket"],
+        access_key=block["access_key"],
+        secret_key=block["secret_key"],
+        region=block.get("region", "us-east-1"),
+    )
+
+
+def build_app_services(config: dict) -> AppServices:
+    engine = make_engine(config["database"]["url"])
+    return AppServices(
+        config=config,
+        engine=engine,
+        session_factory=make_session_factory(engine),
+        file_store=build_file_store(config),
+        job_queue=CeleryJobQueue(config["queue"]["broker_url"]),
+    )
+
+
+def segmenter_classes(entries: list[dict]) -> dict:
+    """Class table from settings: keyed by ``model`` (the class name in the
+    weights) or, for older configurations, by numeric ``id``."""
+    from src.vision.schemas import VehicleClass
+
+    table = {}
+    for entry in entries:
+        key = entry["model"] if "model" in entry else int(entry["id"])
+        table[key] = VehicleClass(
+            name=entry["name"],
+            color=tuple(entry["color"]),
+            pose=entry.get("pose"),
+            side=entry.get("side"),
+            end=entry.get("end"),
+        )
+    return table
+
+
+def build_segmenter(block: dict):
+    from src.vision.segmenter import VehicleSegmenter
+
+    return VehicleSegmenter(
+        block["weights"],
+        segmenter_classes(block.get("classes", [])),
+        conf=float(block.get("conf", 0.6)),
+        imgsz=int(block.get("imgsz", 640)),
+    )
+
+
+def build_damage_analyzer(block: dict):
+    from src.vision.damage import DamageAnalyzer
+
+    kinds = {entry["name"]: entry["parts"]
+             for entry in block.get("classes", []) if entry.get("parts")}
+    return DamageAnalyzer(build_segmenter(block), kinds)
+
+
+def build_worker_services(config: dict) -> WorkerServices:
+    # Imported here so the API process never pulls in OpenCV-heavy stage code
+    from src.pipeline.stages import (
+        AdviceStage,
+        CostStage,
+        DamageStage,
+        LoadPhotosStage,
+        PartsStage,
+        VehicleStage,
+    )
+    from src.vision.parts import PartAnalyzer
+
+    engine = make_engine(config["database"]["url"])
+    init_db(engine)
+    session_factory = make_session_factory(engine)
+    file_store = build_file_store(config)
+
+    vision = config["vision"]
+    damage = vision.get("damage")
+
+    stages = [
+        LoadPhotosStage(file_store),
+        VehicleStage(),
+        PartsStage(PartAnalyzer(build_segmenter(vision["parts"]))),
+        DamageStage(build_damage_analyzer(damage) if damage else None),
+        CostStage(),
+        AdviceStage(),
+    ]
+    return WorkerServices(
+        config=config,
+        engine=engine,
+        session_factory=session_factory,
+        file_store=file_store,
+        runner=PipelineRunner(stages, session_factory),
+    )

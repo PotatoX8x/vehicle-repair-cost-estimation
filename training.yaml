@@ -1,0 +1,105 @@
+# Training pipeline configuration: python -m src.training --help
+
+paths:
+  datasets: data/datasets # prepared datasets (and _raw/ extracted sources)
+  downloads: data/downloads # downloaded archives, kept so reruns do not re-download
+  runs: runs/train # one folder per experiment, plus report.md
+  models: models # promoted weights (<output>.pt) and model cards (<output>.json)
+  pretrained: models/pretrained # off-the-shelf checkpoints downloaded by Ultralytics
+
+# Ultralytics train arguments shared by every experiment; an experiment's own
+# 'train' block and command-line flags win over these
+defaults:
+  epochs: 100
+  patience: 25
+  batch: 8
+  imgsz: 640
+  device: ${DEVICE:-} # empty = auto (GPU 0 when there is one)
+  # Data loading, not the GPU, is the bottleneck: on an RTX 4070 with 2 workers
+  # and JPEG decoding every epoch training ran at 1.3 it/s; 6 workers and decoded
+  # images cached as .npy next to the prepared dataset gave 7 it/s. A RAM cache
+  # is avoided because Windows copies the dataset into every spawned worker
+  workers: 6
+  cache: disk
+  seed: 0
+  deterministic: true
+
+evaluation:
+  split: test # reported split; val is used when a dataset has no test
+
+datasets:
+  carparts:
+    description: Car part instance segmentation, 23 classes with left/right and front/back
+    source:
+      kind: url
+      url: https://github.com/ultralytics/assets/releases/download/v0.0.0/carparts-seg.zip
+    format: yolo
+    task: segment
+    # Source name -> target name; null drops the class, a shared target merges.
+    # Classes not listed keep their name
+    classes:
+      object: null # anything that is not a car part
+
+  cardd:
+    description: CarDD car damage segmentation (dent, scratch, crack, glass shatter, lamp broken, tire flat)
+    # Not downloadable: request access at https://cardd-ustc.github.io/ and put the
+    # extracted CarDD_release folder here, or point CARDD_PATH at it. Only
+    # CarDD_COCO is used; CarDD_SOD (salient object detection) is not
+    source:
+      kind: path
+      path: ${CARDD_PATH:-data/downloads/CarDD_release}
+      root: CarDD_COCO
+    format: coco
+    task: segment
+    classes: # identifiers without spaces, for the cost rules
+      glass shatter: glass_shatter
+      lamp broken: lamp_broken
+      tire flat: tire_flat
+    splits:
+      train: {images: train2017, annotations: annotations/instances_train2017.json}
+      val: {images: val2017, annotations: annotations/instances_val2017.json}
+      test: {images: test2017, annotations: annotations/instances_test2017.json}
+
+# Shared settings for groups of experiments. An experiment names one with
+# 'template'; its own keys win, and nested blocks (train, validate) are merged
+# key by key, so overriding one train argument keeps the others
+templates:
+  parts:
+    dataset: carparts
+    output: parts
+    train:
+      # Class names carry left/right, and a mirrored image would keep the old
+      # label (front_left_door drawn on the right), so no horizontal flips
+      fliplr: 0.0
+  damage:
+    dataset: cardd
+    output: damage
+    train:
+      # Scratches and cracks are thin; a larger input keeps them visible
+      imgsz: 1024
+      batch: 4
+
+experiments:
+  parts-yolo11n:
+    template: parts
+    model: yolo11n-seg.pt
+    description: Baseline at the size of the current part model
+  parts-yolo11s:
+    template: parts
+    model: yolo11s-seg.pt
+  parts-yolo26n:
+    template: parts
+    model: yolo26n-seg.pt
+  parts-yolo26s:
+    template: parts
+    model: yolo26s-seg.pt
+
+  damage-yolo11s:
+    template: damage
+    model: yolo11s-seg.pt
+  damage-yolo26s:
+    template: damage
+    model: yolo26s-seg.pt
+  damage-yolo26m:
+    template: damage
+    model: yolo26m-seg.pt

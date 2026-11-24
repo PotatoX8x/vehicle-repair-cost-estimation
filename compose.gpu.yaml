@@ -1,0 +1,15 @@
+# Runs the worker on an NVIDIA GPU. Use together with the main file:
+#   docker compose -f compose.yaml -f compose.gpu.yaml up --build
+services:
+  worker:
+    build:
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu130
+    image: vrce-worker-gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

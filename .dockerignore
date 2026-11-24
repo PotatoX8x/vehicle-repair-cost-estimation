@@ -1,0 +1,21 @@
+.git
+.github
+.gitignore
+.dockerignore
+docker
+compose*.yaml
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.env
+.env.example
+
+# Mounted at run time, or not needed in the images
+data
+docs
+models
+runs
+tests
+README.md

@@ -1,0 +1,107 @@
+# Local stack: docker compose up --build, then open http://localhost:8000
+
+# Fixed project name, so containers and volumes are vrce-* whatever the folder is called
+name: vrce
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://vrce:${POSTGRES_PASSWORD:-vrce}@postgres:5432/vrce
+  REDIS_URL: redis://redis:6379/0
+  S3_ENDPOINT_URL: http://seaweedfs:8333
+  S3_BUCKET: vrce
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8000}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vrce
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vrce}
+      POSTGRES_DB: vrce
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vrce -d vrce"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Master, volume server, filer and S3 gateway in one process. The image's
+  # entrypoint adds -dir=/data; small volumes without preallocation keep the
+  # dev disk footprint low. Filer UI for browsing files: http://localhost:8888
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80
+    command: server -filer -s3 -s3.port=8333 -master.volumeSizeLimitMB=256 -master.volumePreallocate=false
+    volumes:
+      - seaweed:/data
+    ports:
+      - "127.0.0.1:8333:8333"
+      - "127.0.0.1:8888:8888"
+      - "127.0.0.1:9333:9333"
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: vrce-api
+    command:
+      - uvicorn
+      - --factory
+      - src.api.app:create_app
+      - --host=0.0.0.0
+      - --port=8000
+      - --reload
+      - --reload-dir=/app/src
+    environment: *app-env
+    volumes:
+      - ./src:/app/src:ro
+      - ./web:/app/web:ro
+      - ./settings.yaml:/app/settings.yaml:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    image: vrce-worker
+    environment: *app-env
+    volumes:
+      - ./src:/app/src:ro
+      - ./settings.yaml:/app/settings.yaml:ro
+      - ./models:/app/models:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  seaweed:

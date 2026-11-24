@@ -1,0 +1,64 @@
+{
+  "format": "vrce-lot",
+  "version": 1,
+  "lot": {
+    "year": 2016,
+    "make": "Subaru",
+    "model": "Levorg",
+    "trim": "1.6 DIT",
+    "odometer": 54000,
+    "odometer_unit": "km",
+    "odometer_status": "actual",
+    "title_type": "clean",
+    "primary_damage": "front_end",
+    "run_and_drive": true,
+    "keys_present": true,
+    "airbags_deployed": false,
+    "est_retail_value": 17000,
+    "current_bid": 6200,
+    "auction": "other",
+    "lot_number": "SAMPLE-003",
+    "destination_country": "UA",
+    "description": "Blue estate with a low-speed hit on the front left corner. Front bumper cover pushed in and split under the left headlight, left headlight pushed out of its opening with a gap to the fender. Hood, grille, windscreen and the left side look undamaged."
+  },
+  "photos": [
+    {
+      "file": "01-front-left.jpg",
+      "view": "front left",
+      "caption": "Bumper split at the left corner, headlight displaced"
+    }
+  ],
+  "expected": {
+    "annotated_by": "Visual check of the photo by the project author; not an appraiser's report.",
+    "damaged_parts": [
+      {
+        "part": "front bumper",
+        "severity": "moderate",
+        "photos": ["01-front-left.jpg"],
+        "note": "Cover pushed in and split under the left headlight, fog lamp surround loose"
+      },
+      {
+        "part": "front left headlight",
+        "severity": "moderate",
+        "photos": ["01-front-left.jpg"],
+        "note": "Pushed out of its opening; mounts likely broken, lens intact"
+      }
+    ],
+    "not_visible": [
+      "bumper reinforcement and headlight brackets",
+      "right side"
+    ],
+    "undamaged_parts": ["hood", "grille", "windscreen", "left mirror", "front left door", "front left wheel"]
+  },
+  "source": {
+    "author": "Guillaume Vachey (Flickr)",
+    "license": "CC0 1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "taken": "2019-05-01",
+    "files": {
+      "01-front-left.jpg": "https://commons.wikimedia.org/wiki/File:Subaru_Levorg_(48028046188).jpg"
+    },
+    "changes": "Scaled to 1280 px wide; licence plate pixelated."
+  },
+  "notes": "Photo, make, model, body, colour and the damage are real. The year, trim, mileage, title, prices and lot number are made up so that every form field has a value; there is no VIN on purpose."
+}

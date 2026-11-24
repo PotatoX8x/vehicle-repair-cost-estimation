@@ -1,0 +1,39 @@
+"""Data passed between pipeline stages.
+
+Kept free of NumPy/OpenCV imports so the API process, which only needs the
+runner's types, stays light.
+"""
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from src.domain.lot import LotInput
+
+
+@dataclass(frozen=True)
+class PhotoRef:
+    id: uuid.UUID
+    storage_key: str
+
+
+@dataclass
+class LoadedPhoto:
+    image: Any  # np.ndarray, BGR
+    # Analysis size divided by stored size; 1.0 when the photo was not shrunk
+    scale: float
+
+
+@dataclass
+class PipelineContext:
+    assessment_id: uuid.UUID
+    lot: LotInput
+    photos: list[PhotoRef]
+    images: dict[uuid.UUID, LoadedPhoto] = field(default_factory=dict)
+    results: dict[str, Any] = field(default_factory=dict)
+
+
+class Stage(Protocol):
+    name: str
+
+    def run(self, ctx: PipelineContext) -> Any: ...

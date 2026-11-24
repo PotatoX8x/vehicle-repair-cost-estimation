@@ -1,0 +1,171 @@
+"""Pipeline stages.
+
+Each stage reads what earlier stages left in the context and returns its own
+output, which the runner stores under the stage's name. Stages marked as stubs
+return ``"stub": True`` so the UI can say the step is not built yet instead of
+showing made-up numbers.
+"""
+
+import logging
+from typing import Any
+
+import cv2
+import numpy as np
+
+from src.domain.lot import vin_check_digit_ok
+from src.pipeline.context import LoadedPhoto, PipelineContext
+from src.storage.file_store import FileStore
+from src.vision.damage import DamageAnalyzer, summarise
+from src.vision.parts import PartAnalyzer
+
+logger = logging.getLogger(__name__)
+
+# Photos are shrunk to this longest side before analysis. Auction photos are
+# usually smaller already; this caps memory for the occasional 12 MP upload
+MAX_ANALYSIS_SIDE = 2048
+
+
+def decode(data: bytes) -> np.ndarray:
+    image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("Could not decode a stored photo.")
+    return image
+
+
+def shrink(image: np.ndarray, max_side: int = MAX_ANALYSIS_SIDE) -> tuple[np.ndarray, float]:
+    height, width = image.shape[:2]
+    longest = max(height, width)
+    if longest <= max_side:
+        return image, 1.0
+    scale = max_side / longest
+    size = (round(width * scale), round(height * scale))
+    return cv2.resize(image, size, interpolation=cv2.INTER_AREA), scale
+
+
+class LoadPhotosStage:
+    """Fetch and decode every photo. Photo triage will slot in here."""
+
+    name = "photos"
+
+    def __init__(self, file_store: FileStore) -> None:
+        self._store = file_store
+
+    def run(self, ctx: PipelineContext) -> list[dict[str, Any]]:
+        output = []
+        for photo in ctx.photos:
+            image, scale = shrink(decode(self._store.get(photo.storage_key)))
+            ctx.images[photo.id] = LoadedPhoto(image, scale)
+            output.append({
+                "photo_id": str(photo.id),
+                # Triage (exterior / interior / engine / document) is not built
+                # yet; every photo is treated as an exterior shot
+                "view": "exterior",
+                "usable": True,
+            })
+        return output
+
+
+class VehicleStage:
+    """Vehicle identity. Uses what the user typed; VIN decoding comes next."""
+
+    name = "vehicle"
+
+    def run(self, ctx: PipelineContext) -> dict[str, Any]:
+        lot = ctx.lot
+        return {
+            "stub": True,
+            "note": "VIN decoding is not implemented yet; using the entered fields.",
+            "vin": lot.vin,
+            "vin_check_digit_ok": vin_check_digit_ok(lot.vin) if lot.vin else None,
+            "year": lot.year,
+            "make": lot.make,
+            "model": lot.model,
+            "trim": lot.trim,
+            "title": lot.title() or None,
+        }
+
+
+class PartsStage:
+    """Segment parts on every photo and name them with the fitted pose."""
+
+    name = "parts"
+
+    def __init__(self, analyzer: PartAnalyzer) -> None:
+        self._analyzer = analyzer
+
+    def run(self, ctx: PipelineContext) -> list[dict[str, Any]]:
+        output = []
+        for photo in ctx.photos:
+            loaded = ctx.images[photo.id]
+            analysis = self._analyzer.analyze(loaded.image, loaded.scale)
+            output.append({"photo_id": str(photo.id), **analysis})
+            logger.info(
+                "Assessment %s photo %s: %d parts, pose %s",
+                ctx.assessment_id, photo.id, len(analysis["detections"]),
+                "fitted" if analysis["pose"]["fitted"] else "not fitted",
+            )
+        return output
+
+
+class DamageStage:
+    """Damage segmentation on every photo, each damage placed on a part.
+
+    Without a damage model (no ``vision.damage`` in the settings) the stage
+    reports itself as a stub, as before the model existed.
+    """
+
+    name = "damage"
+
+    def __init__(self, analyzer: DamageAnalyzer | None = None) -> None:
+        self._analyzer = analyzer
+
+    def run(self, ctx: PipelineContext) -> dict[str, Any]:
+        if self._analyzer is None:
+            return {
+                "stub": True,
+                "note": "No damage model is configured (vision.damage in settings.yaml).",
+                "damaged_parts": [],
+            }
+
+        parts = {entry["photo_id"]: entry["detections"]
+                 for entry in ctx.results.get("parts", [])}
+        photos = []
+        for photo in ctx.photos:
+            loaded = ctx.images[photo.id]
+            analysis = self._analyzer.analyze(
+                loaded.image, loaded.scale, parts.get(str(photo.id), [])
+            )
+            photos.append({"photo_id": str(photo.id), **analysis})
+            logger.info("Assessment %s photo %s: %d damage(s)",
+                        ctx.assessment_id, photo.id, len(analysis["detections"]))
+        return {"photos": photos, "damaged_parts": summarise(photos)}
+
+
+class CostStage:
+    """Repair cost range from damaged parts and the price catalogue."""
+
+    name = "cost"
+
+    def run(self, ctx: PipelineContext) -> dict[str, Any]:
+        return {
+            "stub": True,
+            "note": "The cost engine is not implemented yet.",
+            "currency": "USD",
+            "low": None,
+            "expected": None,
+            "high": None,
+            "lines": [],
+        }
+
+
+class AdviceStage:
+    """LLM recommendation grounded in the numbers and the rule base."""
+
+    name = "advice"
+
+    def run(self, ctx: PipelineContext) -> dict[str, Any]:
+        return {
+            "stub": True,
+            "note": "The LLM advisor is not implemented yet.",
+            "verdict": None,
+        }
