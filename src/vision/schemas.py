@@ -15,18 +15,17 @@ class VehicleClass:
         Label shown to the user and used as the key in the prediction counts.
     color : RGB
         Overlay colour as ``(red, green, blue)``, 0-255 per channel.
-    pose : str or None
-        The 3D template class this part is matched against ("Headlight").
+    kind : str or None
+        The kind of part ("Headlight"), shared by every class of that kind;
         ``None`` means the same as ``name``.
     side, end : str or None
-        Where on the vehicle the model already places this class, when its
-        name says so (``front_left_light`` is left and front). The pose fit
-        then only matches it to landmarks there.
+        Where on the vehicle the class name already places the part
+        (``front_left_light`` is left and front).
     """
 
     name: str
     color: RGB = DEFAULT_COLOR
-    pose: str | None = None
+    kind: str | None = None
     side: str | None = None
     end: str | None = None
 
@@ -47,8 +46,8 @@ class Detection:
         Outline in original-image pixel coordinates, simplified for transport.
     box : tuple[float, float, float, float]
         Bounding box as ``(x1, y1, x2, y2)`` in the same coordinates.
-    pose : str or None
-        Template class for the pose fit; ``None`` means ``label``.
+    kind : str or None
+        Kind of part; ``None`` means ``label``.
     side, end : str or None
         Position the class itself implies, when it does.
 
@@ -56,7 +55,7 @@ class Detection:
     -----
     ``side`` and ``end`` are only what the class name gives away. A model whose
     classes are generic ("Mirror") leaves them empty, and working out *which*
-    part it is takes the 3D template fit in :mod:`src.vision.pose`.
+    part it is takes the car's orientation: :mod:`src.vision.orientation`.
     """
 
     label: str
@@ -64,7 +63,7 @@ class Detection:
     color: RGB
     polygon: list[tuple[float, float]]
     box: tuple[float, float, float, float]
-    pose: str | None = None
+    kind: str | None = None
     side: str | None = None
     end: str | None = None
 
@@ -85,7 +84,7 @@ class SegmentationResult:
         legend that matches the rendered image.
     detections : list[Detection]
         Per-instance outline, label, and confidence, ordered as the model
-        returned them. That order is what the pose fit indexes into.
+        returned them.
     """
 
     image: np.ndarray

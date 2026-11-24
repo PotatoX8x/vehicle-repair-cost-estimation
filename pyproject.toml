@@ -29,15 +29,24 @@ api = [
 worker = [
     {include-group = "api"},
     "numpy==2.5.5",
-    "scipy==1.18.1",
     "opencv-python-headless==5.1.0.95",
     "ultralytics==8.4.216",
+    # Orientation model (src/vision/orientation.py)
+    "transformers==5.24.0",
+    "huggingface_hub==2.4.0",
 ]
 dev = [
     {include-group = "worker"},
     "pytest==9.2.0",
     "httpx==0.28.1",
     "ruff==0.17.6",
+]
+# notebooks/: experiments run outside the service
+notebooks = [
+    {include-group = "dev"},
+    "pandas==3.1.1",
+    "matplotlib==3.11.2",
+    "jupyter==1.1.1",
 ]
 
 [tool.pytest.ini_options]
@@ -54,7 +63,3 @@ extend-exclude = ["notebooks"]
 select = ["E", "F", "I", "UP", "B"]
 # zip(strict=...) everywhere adds noise to the ported vision code
 ignore = ["B905"]
-
-[tool.ruff.lint.per-file-ignores]
-# The body-style table is aligned in columns on purpose
-"src/vision/templates.py" = ["E501"]

@@ -70,7 +70,7 @@ def segmenter_classes(entries: list[dict]) -> dict:
         table[key] = VehicleClass(
             name=entry["name"],
             color=tuple(entry["color"]),
-            pose=entry.get("pose"),
+            kind=entry.get("kind"),
             side=entry.get("side"),
             end=entry.get("end"),
         )
@@ -111,6 +111,22 @@ def build_vehicle_finder(block: dict):
     return VehicleFinder(segmenter, labels)
 
 
+def build_part_analyzer(vision: dict):
+    from src.vision.parts import PartAnalyzer
+
+    block = vision.get("orientation")
+    orienter = None
+    if block:
+        from src.vision.orientation import OrientationModel
+
+        orienter = OrientationModel(block["weights"], block.get("size", "base"))
+    return PartAnalyzer(
+        build_segmenter(vision["parts"]),
+        orienter,
+        min_confidence=float((block or {}).get("min_confidence", 0.5)),
+    )
+
+
 def build_worker_services(config: dict) -> WorkerServices:
     # Imported here so the API process never pulls in OpenCV-heavy stage code
     from src.pipeline.stages import (
@@ -121,8 +137,6 @@ def build_worker_services(config: dict) -> WorkerServices:
         PartsStage,
         VehicleStage,
     )
-    from src.vision.parts import PartAnalyzer
-
     engine = make_engine(config["database"]["url"])
     init_db(engine)
     session_factory = make_session_factory(engine)
@@ -136,7 +150,7 @@ def build_worker_services(config: dict) -> WorkerServices:
         LoadPhotosStage(file_store),
         VehicleStage(),
         PartsStage(
-            PartAnalyzer(build_segmenter(vision["parts"])),
+            build_part_analyzer(vision),
             build_vehicle_finder(vehicle) if vehicle else None,
         ),
         DamageStage(build_damage_analyzer(damage) if damage else None),

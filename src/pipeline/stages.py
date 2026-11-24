@@ -88,7 +88,7 @@ class VehicleStage:
 
 
 class PartsStage:
-    """Segment parts on every photo and name them with the fitted pose.
+    """Segment parts on every photo and name them.
 
     With a vehicle finder, only the subject vehicle of each photo is analysed;
     without one, the whole photo is.
@@ -112,12 +112,13 @@ class PartsStage:
             analysis = self._analyzer.analyze(frame)
             output.append({"photo_id": str(photo.id), "vehicle": vehicle, **analysis})
             logger.info(
-                "Assessment %s photo %s: %s, %d parts, pose %s",
+                "Assessment %s photo %s: %s, %d parts, %s",
                 ctx.assessment_id, photo.id,
                 f"{vehicle['label']} framed, {vehicle['others']} other(s) ignored"
                 if vehicle else "whole photo",
                 len(analysis["detections"]),
-                "fitted" if analysis["pose"]["fitted"] else "not fitted",
+                f"azimuth {analysis['orientation']['azimuth']:.0f}°"
+                if analysis["orientation"] else "orientation unknown",
             )
         return output
 

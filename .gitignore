@@ -10,3 +10,4 @@ runs/
 !/data/samples/
 .ruff_cache/
 /docs
+/notebooks

@@ -37,7 +37,7 @@ class VehicleSegmenter:
     class says so: a model trained on ``front_left_door`` knows the side, one
     trained on ``Door`` does not. Placing the part on the whole vehicle is a
     geometric question, answered by fitting a 3D template in
-    :mod:`src.vision.pose` as a separate pass.
+    :mod:`src.vision.orientation`.
 
     Parameters
     ----------
@@ -220,7 +220,7 @@ class VehicleSegmenter:
                 color=color,
                 polygon=simplify_polygon(polygon),
                 box=tuple(round(float(edge), 1) for edge in box),
-                pose=entry.pose if entry else None,
+                kind=entry.kind if entry else None,
                 side=entry.side if entry else None,
                 end=entry.end if entry else None,
             )
@@ -257,9 +257,7 @@ class VehicleSegmenter:
         ultralytics.engine.results.Results or None
             The result for this image, or ``None`` when nothing was detected.
         """
-        result = self.model(
-            image, conf=conf, imgsz=self.imgsz, retina_masks=True, verbose=False
-        )[0]
+        result = self.model(image, conf=conf, imgsz=self.imgsz, retina_masks=True, verbose=False)[0]
 
         if result.masks is None or len(result.masks) == 0:
             return None

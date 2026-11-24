@@ -321,8 +321,8 @@
   pointer-events: none;
 }
 
-/* The wireframe must not swallow the pointer, or parts under it cannot be hovered */
-.overlay .wire {
+/* The orientation arrow must not swallow the pointer, or parts under it cannot be hovered */
+.overlay .nose {
   pointer-events: none;
 }
 
@@ -364,16 +364,24 @@
   color: var(--text);
 }
 
-.overlay .wire line {
+.overlay .nose line {
   stroke: #ffffff;
-  stroke-opacity: 0.85;
-  stroke-width: 1.5;
+  stroke-width: 3;
   vector-effect: non-scaling-stroke;
 }
 
-.overlay .wire.is-doubtful line {
-  stroke: #9aa7b3;
-  stroke-dasharray: 4 3;
+.overlay .nose circle,
+.overlay marker path {
+  fill: #ffffff;
+}
+
+.part-list .doubt {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: #f5b041;
+  font-weight: 600;
+  font-size: 0.8rem;
 }
 
 .viewer-controls {

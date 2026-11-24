@@ -243,10 +243,10 @@ def test_detections_carry_the_position_the_class_implies(monkeypatch, tmp_path):
     weights.write_bytes(b"x")
     model = _Model(one_detection_result(), names={2: "front_left_light"})
     classes = {"front_left_light": VehicleClass(
-        "Front left headlight", pose="Headlight", side="left", end="front")}
+        "Front left headlight", kind="Headlight", side="left", end="front")}
     segmenter = VehicleSegmenter(weights, classes, loader=lambda path: model)
 
     det = segmenter.predict(np.zeros((8, 8, 3), dtype=np.uint8)).detections[0]
 
-    assert (det.label, det.pose, det.side, det.end) == (
+    assert (det.label, det.kind, det.side, det.end) == (
         "Front left headlight", "Headlight", "left", "front")

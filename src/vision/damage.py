@@ -32,8 +32,9 @@ def _area(polygon) -> float:
     return float(cv2.contourArea(np.asarray(polygon, dtype=np.float32)))
 
 
-def locate(polygon, box, parts: list[dict[str, Any]],
-           kinds: frozenset[str] = frozenset()) -> dict[str, Any]:
+def locate(
+    polygon, box, parts: list[dict[str, Any]], kinds: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     """Find the part a damage lies on.
 
     The part holding most of the damage wins, unless the damage type names its
@@ -48,7 +49,7 @@ def locate(polygon, box, parts: list[dict[str, Any]],
         Damage box ``[x1, y1, x2, y2]`` in the same pixels.
     parts : list[dict]
         Part detections of the same photo, as the parts stage stores them
-        (``polygon``, ``box``, ``label``, ``kind``, ``landmark``, ``side``,
+        (``polygon``, ``box``, ``label``, ``kind``, ``name``, ``side``,
         ``end``).
     kinds : frozenset[str]
         Part kinds this damage type belongs to ("Headlight"); empty when any
@@ -57,14 +58,20 @@ def locate(polygon, box, parts: list[dict[str, Any]],
     Returns
     -------
     dict
-        ``part_index`` (into ``parts``) and ``part`` (its landmark name, or its
-        label when the pose did not name it), ``side`` and ``end`` of that part,
+        ``part_index`` (into ``parts``) and ``part`` (its name, "front left
+        door"), ``side`` and ``end`` of that part,
         ``on_part`` (share of the damage lying on it) and ``part_share``
         (share of the part the damage covers); the part fields are ``None``
         when no part holds at least ``MIN_ON_PART`` of the damage.
     """
-    empty = {"part_index": None, "part": None, "side": None, "end": None,
-             "on_part": 0.0, "part_share": 0.0}
+    empty = {
+        "part_index": None,
+        "part": None,
+        "side": None,
+        "end": None,
+        "on_part": 0.0,
+        "part_share": 0.0,
+    }
     x1, y1 = math.floor(box[0]), math.floor(box[1])
     x2, y2 = math.ceil(box[2]), math.ceil(box[3])
     width, height = x2 - x1, y2 - y1
@@ -98,9 +105,8 @@ def locate(polygon, box, parts: list[dict[str, Any]],
     part_area = _area(part["polygon"])
     return {
         "part_index": best_index,
-        # Lower case, so a part named by the pose ("front left door") and the
-        # same part only labelled by the model ("Front left door") merge
-        "part": (part.get("landmark") or part["label"]).lower(),
+        # Lower case, so names from every photo merge in the summary
+        "part": (part.get("name") or part["label"]).lower(),
         "side": part.get("side"),
         "end": part.get("end"),
         "on_part": round(on_part, 3),
@@ -120,13 +126,13 @@ class DamageAnalyzer:
         Headlight and Rear light). Labels left out may lie on any part.
     """
 
-    def __init__(self, segmenter: Segmenter,
-                 kinds: Mapping[str, Iterable[str]] | None = None) -> None:
+    def __init__(
+        self, segmenter: Segmenter, kinds: Mapping[str, Iterable[str]] | None = None
+    ) -> None:
         self._segmenter = segmenter
         self._kinds = {label: frozenset(values) for label, values in (kinds or {}).items()}
 
-    def analyze(self, frame: Frame,
-                parts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def analyze(self, frame: Frame, parts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Analyse one photo.
 
         Parameters
@@ -150,15 +156,18 @@ class DamageAnalyzer:
                 continue
             polygon = frame.to_stored(detection.polygon)
             box = frame.box_to_stored(detection.box)
-            detections.append({
-                "label": detection.label,
-                "confidence": detection.confidence,
-                "polygon": polygon,
-                "box": box,
-                "area": round(_area(polygon), 1),
-                **locate(polygon, box, parts or [],
-                         self._kinds.get(detection.label, frozenset())),
-            })
+            detections.append(
+                {
+                    "label": detection.label,
+                    "confidence": detection.confidence,
+                    "polygon": polygon,
+                    "box": box,
+                    "area": round(_area(polygon), 1),
+                    **locate(
+                        polygon, box, parts or [], self._kinds.get(detection.label, frozenset())
+                    ),
+                }
+            )
         return {"detections": detections}
 
 
@@ -184,27 +193,33 @@ def summarise(photos: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged: dict[str | None, dict[str, Any]] = {}
     for photo in photos:
         for detection in photo["detections"]:
-            entry = merged.setdefault(detection["part"], {
-                "part": detection["part"],
-                "side": detection["side"],
-                "end": detection["end"],
-                "damage": {},
-                "photos": set(),
-                "part_share": 0.0,
-            })
+            entry = merged.setdefault(
+                detection["part"],
+                {
+                    "part": detection["part"],
+                    "side": detection["side"],
+                    "end": detection["end"],
+                    "damage": {},
+                    "photos": set(),
+                    "part_share": 0.0,
+                },
+            )
             types = entry["damage"]
-            types[detection["label"]] = max(types.get(detection["label"], 0.0),
-                                            detection["confidence"])
+            types[detection["label"]] = max(
+                types.get(detection["label"], 0.0), detection["confidence"]
+            )
             entry["photos"].add(photo["photo_id"])
             entry["part_share"] = max(entry["part_share"], detection["part_share"])
 
     summary = []
     for entry in merged.values():
         damage = sorted(entry["damage"].items(), key=lambda item: -item[1])
-        summary.append({
-            **entry,
-            "damage": [{"type": label, "confidence": conf} for label, conf in damage],
-            "photos": len(entry["photos"]),
-        })
+        summary.append(
+            {
+                **entry,
+                "damage": [{"type": label, "confidence": conf} for label, conf in damage],
+                "photos": len(entry["photos"]),
+            }
+        )
     summary.sort(key=lambda e: (e["part"] is None, -e["damage"][0]["confidence"]))
     return summary

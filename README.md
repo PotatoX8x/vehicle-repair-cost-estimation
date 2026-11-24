@@ -10,7 +10,7 @@ an LLM recommendation.
 ```
 browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, stage results
              │       └──────► SeaweedFS (S3)  photo files
-             └─► Redis (Celery) ──► worker ──► vehicle, part and damage models, pose fit, later cost / LLM
+             └─► Redis (Celery) ──► worker ──► vehicle, part, orientation and damage models, later cost / LLM
 ```
 
 - **API** (`src/api`) validates uploads, stores photos, records the assessment,
@@ -27,14 +27,17 @@ browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, s
 
 ## Run with Docker
 
-Needs Docker and three model weights in `models/`:
+Needs Docker and four model weights in `models/`:
 
 - `parts.pt` and `damage.pt`, written by the training pipeline (see
   [Train models](#train-models)): `python -m src.training run parts-yolo26s --stages promote`
   and the same for `damage-yolo26s`;
 - `pretrained/yolo26s-seg.pt`, the off-the-shelf vehicle model. Training
   downloads it; without training:
-  `python -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('models/pretrained/yolo26s-seg.pt')"`.
+  `python -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('models/pretrained/yolo26s-seg.pt')"`;
+- `pretrained/orient-anything/`, the orientation model that names what part
+  labels leave open (which wheel): `python -m src.vision.orientation download`
+  (Orient Anything base, weights CC BY 4.0).
 
 ```bash
 cp .env.example .env

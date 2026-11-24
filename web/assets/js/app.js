@@ -320,7 +320,7 @@ function fillLot(form, fields, lot) {
 }
 
 async function renderResult(id, token) {
-  const state = { photo: 0, showParts: true, showDamage: true, showWire: true, showVehicle: true, lastUpdate: null, data: null };
+  const state = { photo: 0, showParts: true, showDamage: true, showOrientation: true, showVehicle: true, lastUpdate: null, data: null };
 
   while (token === routeToken) {
     const data = await api.get(id);
@@ -449,10 +449,18 @@ function drawViewer(state) {
       points: analysis.vehicle.polygon.map(([x, y]) => `${x},${y}`).join(' '),
     }));
   }
-  if (analysis?.pose?.fitted && state.showWire) {
-    const wire = s('g', { class: `wire${analysis.pose.trusted ? '' : ' is-doubtful'}` });
-    for (const [[x1, y1], [x2, y2]] of analysis.pose.edges) wire.append(s('line', { x1, y1, x2, y2 }));
-    overlay.append(wire);
+  if (analysis?.orientation && state.showOrientation) {
+    const [[x1, y1], [x2, y2]] = analysis.orientation.arrow;
+    const head = s('marker', {
+      id: 'nose-head', viewBox: '0 0 10 10', refX: 6, refY: 5,
+      markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse',
+    });
+    head.append(s('path', { d: 'M0,0 L10,5 L0,10 z' }));
+    const defs = s('defs');
+    defs.append(head);
+    const arrow = s('g', { class: 'nose' });
+    arrow.append(s('circle', { cx: x1, cy: y1, r: 4 }), s('line', { x1, y1, x2, y2, 'marker-end': 'url(#nose-head)' }));
+    overlay.append(defs, arrow);
   }
 
   const toggle = (key, text) => h('label', {},
@@ -498,12 +506,13 @@ function drawViewer(state) {
           onpointerleave: () => setHot(index, false),
         },
         h('span', { class: 'swatch', style: `background:${reference.part_colors[det.label] || '#fff'}` }),
-        h('span', {}, det.landmark || det.label),
+        h('span', {}, capitalise(det.name || det.label)),
+        det.conflict ? h('span', { class: 'doubt', title: 'The label disagrees with the orientation' }, '?') : null,
         h('span', { class: 'conf' }, `${Math.round(det.confidence * 100)}%`));
         return rows[index];
       })),
       h('p', { class: 'muted' }, vehicleText(analysis.vehicle)),
-      h('p', { class: 'muted' }, poseText(analysis.pose)),
+      h('p', { class: 'muted' }, orientationText(analysis.orientation)),
       damageList);
   }
 
@@ -511,7 +520,7 @@ function drawViewer(state) {
     h('div', { class: 'panel' },
       h('h2', { class: 'panel-title' }, `Photo ${state.photo + 1} of ${photos.length}`),
       stageBox,
-      h('div', { class: 'viewer-controls' }, toggle('showParts', 'Parts'), toggle('showDamage', 'Damage'), toggle('showVehicle', 'Vehicle'), toggle('showWire', 'Orientation')),
+      h('div', { class: 'viewer-controls' }, toggle('showParts', 'Parts'), toggle('showDamage', 'Damage'), toggle('showVehicle', 'Vehicle'), toggle('showOrientation', 'Orientation')),
       filmstrip),
     h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Parts in this photo'), side));
 }
@@ -530,11 +539,11 @@ const END_TEXT = { front: 'Front', rear: 'Rear', middle: 'Middle' };
 function showTooltip(tooltip, det, area, color) {
   const [x1, y1, x2, y2] = det.box;
   const rows = [
-    // The title already says the class when there is no landmark name
-    ['Part', det.landmark ? det.label : null],
-    ['Position', det.landmark ? null : 'not placed by the fit'],
+    // The title is the name; the model's own label only when it says something else
+    ['Label', det.name && det.name !== det.label.toLowerCase() ? det.label : null],
     ['Side', SIDE_TEXT[det.side] ?? det.side],
     ['End', END_TEXT[det.end] ?? det.end],
+    ['Check', det.conflict ? 'label disagrees with the orientation' : null],
     ['Confidence', `${(det.confidence * 100).toFixed(1)}%`],
     ['Size', `${Math.round(x2 - x1)} × ${Math.round(y2 - y1)} px`],
     ['Area', `${Math.round(area).toLocaleString()} px²`],
@@ -543,7 +552,7 @@ function showTooltip(tooltip, det, area, color) {
   tooltip.replaceChildren(
     h('div', { class: 'tooltip-title' },
       h('span', { class: 'swatch', style: `background:${color}` }),
-      h('span', {}, det.landmark || det.label)),
+      h('span', {}, capitalise(det.name || det.label))),
     ...rows.map(([label, value]) => h('div', { class: 'tooltip-row' }, h('span', {}, label), h('span', {}, value))));
   tooltip.hidden = false;
 }
@@ -590,10 +599,14 @@ function vehicleText(vehicle) {
     : `The ${vehicle.label} in the dashed outline is analysed.`;
 }
 
-function poseText(pose) {
-  if (!pose?.fitted) return 'Orientation not fitted: too few parts visible.';
-  const doubt = pose.trusted ? '' : ' (doubtful fit)';
-  return `Body ${pose.shape}, camera at ${Math.round(pose.yaw)}° around the car${doubt}.`;
+function orientationText(orientation) {
+  if (!orientation) return 'Orientation unknown: parts are named from their labels only.';
+  const one = (list) => (list.length === 1 ? list[0] : null);
+  const end = one(orientation.ends);
+  const side = one(orientation.sides);
+  const view = [end, side].filter(Boolean).join(' ') + (end && side ? '' : side ? ' side' : '');
+  return `Seen from the ${view || 'front'} (${Math.round(orientation.azimuth)}° around the car); `
+    + 'the arrow points to its nose.';
 }
 
 function stageCard(title, data, stage, busy) {

@@ -18,6 +18,7 @@ from src.pipeline.stages import (
 )
 from src.storage.file_store import InMemoryFileStore
 from src.vision.frame import Frame
+from src.vision.orientation import Orientation
 from src.vision.parts import PartAnalyzer
 from src.vision.schemas import Detection, SegmentationResult
 from tests.conftest import image_bytes
@@ -54,10 +55,17 @@ def create(sessions, store, photos=1, lot=None, data=None):
     for position in range(photos):
         key = f"p{position}.jpg"
         store.put(key, data or image_bytes("JPEG"), "image/jpeg")
-        assessment.photos.append(Photo(
-            position=position, filename=key, content_type="image/jpeg", storage_key=key,
-            width=32, height=24, size_bytes=1,
-        ))
+        assessment.photos.append(
+            Photo(
+                position=position,
+                filename=key,
+                content_type="image/jpeg",
+                storage_key=key,
+                width=32,
+                height=24,
+                size_bytes=1,
+            )
+        )
     with sessions() as session:
         session.add(assessment)
         session.commit()
@@ -96,23 +104,37 @@ def test_successful_run_marks_every_stage_done(setup):
     assert assessment.results["damage"]["stub"] is True
 
 
-def test_parts_are_named_by_the_pose(setup):
+class FakeOrienter:
+    def __init__(self, azimuth):
+        self.azimuth = azimuth
+
+    def estimate(self, image):
+        return Orientation(self.azimuth, 0.0, 0.99)
+
+
+def test_parts_are_named_from_the_orientation(setup):
     sessions, store = setup
     assessment_id = create(sessions, store)
-    # A side view: two wheels low, a door and mirror above, nose on the right
-    segmenter = FakeSegmenter([
-        detection("Wheel", (2.0, 16.0, 7.0, 22.0)),
-        detection("Wheel", (24.0, 16.0, 29.0, 22.0)),
-        detection("Door", (10.0, 8.0, 20.0, 18.0)),
-        detection("Headlight", (28.0, 10.0, 31.0, 13.0)),
-    ])
+    # A side view with the nose on the right: the camera stands at the car's right
+    segmenter = FakeSegmenter(
+        [
+            detection("Wheel", (2.0, 16.0, 7.0, 22.0)),
+            detection("Wheel", (24.0, 16.0, 29.0, 22.0)),
+            detection("Headlight", (28.0, 10.0, 31.0, 13.0)),
+        ]
+    )
+    parts = PartsStage(PartAnalyzer(segmenter, FakeOrienter(270.0)))
 
-    runner(sessions, store, segmenter).run(assessment_id)
+    runner(sessions, store, segmenter, parts=parts).run(assessment_id)
 
     (photo,) = load(sessions, assessment_id).results["parts"]
-    assert [d["label"] for d in photo["detections"]] == ["Wheel", "Wheel", "Door", "Headlight"]
-    assert photo["pose"]["fitted"] is True
-    assert any(d["landmark"] for d in photo["detections"])
+    # Two wheels on the right flank: the one further towards the nose is the front one
+    assert [(d["name"], d["side"], d["end"]) for d in photo["detections"]] == [
+        ("rear right wheel", "right", "rear"),
+        ("front right wheel", "right", "front"),
+        ("front right headlight", "right", "front"),
+    ]
+    assert photo["orientation"]["sides"] == ["right"]
 
 
 def test_failing_stage_fails_the_job_and_skips_the_rest(setup):

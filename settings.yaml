@@ -35,6 +35,15 @@ vision:
     imgsz: 640
     classes: [car, truck, bus]
 
+  # Which way the subject vehicle faces (Orient Anything, weights CC BY 4.0),
+  # used to name what the part labels leave open: which wheel, the side of an
+  # unsided door. Download: python -m src.vision.orientation download.
+  # Remove the block to name parts from their labels only
+  orientation:
+    weights: ${PROJECT_ROOT}/models/pretrained/orient-anything
+    size: base
+    min_confidence: 0.5
+
   # Weights come from the training pipeline (--stages promote); conf is the
   # threshold from the model card, models/<name>.json
   parts:
@@ -42,36 +51,37 @@ vision:
     conf: 0.55
     imgsz: 640
     # model: class name in the weights; name: UI label
-    # pose: template class for the pose fit (Bumper, Headlight, Rear light, Hood,
-    #   Windscreen, Rear glass, Mirror, Door, Trunk, Wheel); defaults to name
-    # side, end: where the class name already puts the part; the fit keeps to it
+    # kind: kind of part (Bumper, Headlight, Rear light, Hood, Windscreen,
+    #   Rear glass, Mirror, Door, Trunk, Wheel); defaults to name
+    # side, end: where the class name already puts the part; the orientation
+    #   fills in what it leaves open
     classes:
-      - {model: front_bumper, name: Front bumper, pose: Bumper, end: front, color: [255, 140, 0]}
-      - {model: back_bumper, name: Rear bumper, pose: Bumper, end: rear, color: [255, 140, 0]}
-      - {model: hood, name: Hood, pose: Hood, color: [19, 222, 24]}
-      - {model: front_glass, name: Windscreen, pose: Windscreen, color: [80, 190, 255]}
-      - {model: back_glass, name: Rear glass, pose: Rear glass, color: [140, 120, 255]}
-      - {model: trunk, name: Trunk, pose: Trunk, color: [150, 90, 40]}
-      - {model: tailgate, name: Tailgate, pose: Trunk, color: [150, 90, 40]}
-      - {model: front_light, name: Headlight, pose: Headlight, end: front, color: [255, 220, 60]}
-      - {model: front_left_light, name: Front left headlight, pose: Headlight, side: left, end: front, color: [255, 220, 60]}
-      - {model: front_right_light, name: Front right headlight, pose: Headlight, side: right, end: front, color: [255, 220, 60]}
-      - {model: back_light, name: Rear light, pose: Rear light, end: rear, color: [220, 40, 40]}
-      - {model: back_left_light, name: Rear left light, pose: Rear light, side: left, end: rear, color: [220, 40, 40]}
-      - {model: back_right_light, name: Rear right light, pose: Rear light, side: right, end: rear, color: [220, 40, 40]}
-      - {model: left_mirror, name: Left mirror, pose: Mirror, side: left, color: [0, 210, 190]}
-      - {model: right_mirror, name: Right mirror, pose: Mirror, side: right, color: [0, 210, 190]}
-      - {model: front_door, name: Front door, pose: Door, end: front, color: [230, 60, 200]}
-      - {model: back_door, name: Rear door, pose: Door, end: rear, color: [230, 60, 200]}
-      - {model: front_left_door, name: Front left door, pose: Door, side: left, end: front, color: [230, 60, 200]}
-      - {model: front_right_door, name: Front right door, pose: Door, side: right, end: front, color: [230, 60, 200]}
-      - {model: back_left_door, name: Rear left door, pose: Door, side: left, end: rear, color: [230, 60, 200]}
-      - {model: back_right_door, name: Rear right door, pose: Door, side: right, end: rear, color: [230, 60, 200]}
-      - {model: wheel, name: Wheel, pose: Wheel, color: [255, 180, 210]}
+      - {model: front_bumper, name: Front bumper, kind: Bumper, end: front, color: [255, 140, 0]}
+      - {model: back_bumper, name: Rear bumper, kind: Bumper, end: rear, color: [255, 140, 0]}
+      - {model: hood, name: Hood, kind: Hood, color: [19, 222, 24]}
+      - {model: front_glass, name: Windscreen, kind: Windscreen, color: [80, 190, 255]}
+      - {model: back_glass, name: Rear glass, kind: Rear glass, color: [140, 120, 255]}
+      - {model: trunk, name: Trunk, kind: Trunk, color: [150, 90, 40]}
+      - {model: tailgate, name: Tailgate, kind: Trunk, color: [150, 90, 40]}
+      - {model: front_light, name: Headlight, kind: Headlight, end: front, color: [255, 220, 60]}
+      - {model: front_left_light, name: Front left headlight, kind: Headlight, side: left, end: front, color: [255, 220, 60]}
+      - {model: front_right_light, name: Front right headlight, kind: Headlight, side: right, end: front, color: [255, 220, 60]}
+      - {model: back_light, name: Rear light, kind: Rear light, end: rear, color: [220, 40, 40]}
+      - {model: back_left_light, name: Rear left light, kind: Rear light, side: left, end: rear, color: [220, 40, 40]}
+      - {model: back_right_light, name: Rear right light, kind: Rear light, side: right, end: rear, color: [220, 40, 40]}
+      - {model: left_mirror, name: Left mirror, kind: Mirror, side: left, color: [0, 210, 190]}
+      - {model: right_mirror, name: Right mirror, kind: Mirror, side: right, color: [0, 210, 190]}
+      - {model: front_door, name: Front door, kind: Door, end: front, color: [230, 60, 200]}
+      - {model: back_door, name: Rear door, kind: Door, end: rear, color: [230, 60, 200]}
+      - {model: front_left_door, name: Front left door, kind: Door, side: left, end: front, color: [230, 60, 200]}
+      - {model: front_right_door, name: Front right door, kind: Door, side: right, end: front, color: [230, 60, 200]}
+      - {model: back_left_door, name: Rear left door, kind: Door, side: left, end: rear, color: [230, 60, 200]}
+      - {model: back_right_door, name: Rear right door, kind: Door, side: right, end: rear, color: [230, 60, 200]}
+      - {model: wheel, name: Wheel, kind: Wheel, color: [255, 180, 210]}
 
   # Each damage goes to the part it overlaps most, or to one of its 'parts'
-  # (pose classes) whenever that overlaps it at all. Remove the block to skip
-  # the stage
+  # (kinds) whenever that overlaps it at all. Remove the block to skip the
+  # stage
   damage:
     weights: ${PROJECT_ROOT}/models/damage.pt
     conf: 0.38

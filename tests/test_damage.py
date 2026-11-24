@@ -16,8 +16,8 @@ def square(x1, y1, x2, y2):
     return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
 
 
-def part(label, box, kind=None, landmark=None, side=None, end=None):
-    return {"label": label, "kind": kind or label, "landmark": landmark,
+def part(label, box, kind=None, name=None, side=None, end=None):
+    return {"label": label, "kind": kind or label, "name": name,
             "side": side, "end": end, "polygon": square(*box), "box": list(box)}
 
 
@@ -42,8 +42,8 @@ def test_damage_goes_to_the_part_holding_most_of_it():
     assert placed["on_part"] == pytest.approx(40 / 60, abs=0.02)
 
 
-def test_the_landmark_name_and_position_are_carried_over():
-    parts = [part("Headlight", (0, 0, 100, 100), landmark="front left headlight",
+def test_the_part_name_and_position_are_carried_over():
+    parts = [part("Headlight", (0, 0, 100, 100), name="front left headlight",
                   side="left", end="front")]
     placed = locate(square(10, 10, 50, 50), (10, 10, 50, 50), parts)
 
@@ -173,8 +173,8 @@ def test_the_stage_places_damage_on_the_parts_of_the_same_photo():
 
 
 def test_a_named_and_an_unnamed_sighting_of_a_part_merge():
-    # The pose named the door on one photo; on the other it kept the model's label
-    named = [part("Front left door", (0, 0, 100, 100), landmark="front left door")]
+    # The door was named on one photo; on the other only its label is known
+    named = [part("Front left door", (0, 0, 100, 100), name="front left door")]
     unnamed = [part("Front left door", (0, 0, 100, 100))]
     photos = [
         {"photo_id": "a", "detections": [
