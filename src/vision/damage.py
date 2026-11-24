@@ -13,22 +13,13 @@ from typing import Any
 import cv2
 import numpy as np
 
-from src.vision.parts import Segmenter, scale_points
+from src.vision.frame import Frame, polygon_mask
+from src.vision.parts import Segmenter
 
 # Share of a damage's own area that must lie on a part for it to be attached.
 # Below this the damage sits mostly on something the part model did not find
 # (a sill, a pillar, the background) and is reported without a part
 MIN_ON_PART = 0.15
-
-
-def _mask(polygon, origin: tuple[int, int], size: tuple[int, int]) -> np.ndarray:
-    """Rasterise a polygon into a boolean mask covering one window of the photo."""
-    width, height = size
-    mask = np.zeros((height, width), dtype=np.uint8)
-    points = np.round(np.asarray(polygon, dtype=float) - origin).astype(np.int32)
-    if len(points) >= 3:
-        cv2.fillPoly(mask, [points], 1)
-    return mask.astype(bool)
 
 
 def _boxes_meet(a, b) -> bool:
@@ -81,7 +72,7 @@ def locate(polygon, box, parts: list[dict[str, Any]],
         return empty
 
     origin, size = (x1, y1), (width, height)
-    damage = _mask(polygon, origin, size)
+    damage = polygon_mask(polygon, origin, size)
     damage_area = int(damage.sum())
     if damage_area == 0:
         return empty
@@ -90,7 +81,7 @@ def locate(polygon, box, parts: list[dict[str, Any]],
     for index, part in enumerate(parts):
         if len(part["polygon"]) < 3 or not _boxes_meet(box, part["box"]):
             continue
-        overlap = int((damage & _mask(part["polygon"], origin, size)).sum())
+        overlap = int((damage & polygon_mask(part["polygon"], origin, size)).sum())
         if overlap:
             overlaps[index] = overlap
     if not overlaps:
@@ -107,7 +98,9 @@ def locate(polygon, box, parts: list[dict[str, Any]],
     part_area = _area(part["polygon"])
     return {
         "part_index": best_index,
-        "part": part.get("landmark") or part["label"],
+        # Lower case, so a part named by the pose ("front left door") and the
+        # same part only labelled by the model ("Front left door") merge
+        "part": (part.get("landmark") or part["label"]).lower(),
         "side": part.get("side"),
         "end": part.get("end"),
         "on_part": round(on_part, 3),
@@ -132,17 +125,16 @@ class DamageAnalyzer:
         self._segmenter = segmenter
         self._kinds = {label: frozenset(values) for label, values in (kinds or {}).items()}
 
-    def analyze(self, image: np.ndarray, scale: float = 1.0,
+    def analyze(self, frame: Frame,
                 parts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         """Analyse one photo.
 
         Parameters
         ----------
-        image : np.ndarray
-            BGR image as fed to the model.
-        scale : float, optional
-            How much ``image`` was shrunk from the stored photo; output
-            coordinates refer to the stored photo, like the parts stage's.
+        frame : Frame
+            The same frame the parts stage looked at. Damage lying mostly off
+            the subject vehicle is dropped; output coordinates refer to the
+            stored photo, like the parts stage's.
         parts : list[dict] or None
             The parts stage's detections for this photo.
 
@@ -152,12 +144,12 @@ class DamageAnalyzer:
             ``detections``: label, confidence, polygon, box, plus where it
             lies (see :func:`locate`).
         """
-        result = self._segmenter.predict(image)
-        back = 1.0 / scale
         detections = []
-        for detection in result.detections:
-            polygon = scale_points(detection.polygon, back)
-            box = [round(edge * back, 1) for edge in detection.box]
+        for detection in self._segmenter.predict(frame.image).detections:
+            if not frame.keeps(detection.polygon):
+                continue
+            polygon = frame.to_stored(detection.polygon)
+            box = frame.box_to_stored(detection.box)
             detections.append({
                 "label": detection.label,
                 "confidence": detection.confidence,

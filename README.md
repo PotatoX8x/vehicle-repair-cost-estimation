@@ -10,23 +10,31 @@ an LLM recommendation.
 ```
 browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, stage results
              │       └──────► SeaweedFS (S3)  photo files
-             └─► Redis (Celery) ──► worker ──► part model, pose fit, damage model, later cost / LLM
+             └─► Redis (Celery) ──► worker ──► vehicle, part and damage models, pose fit, later cost / LLM
 ```
 
 - **API** (`src/api`) validates uploads, stores photos, records the assessment,
   queues it and serves results. It imports no ML libraries (a test enforces
   this), so its image installs only the `api` dependency group.
 - **Worker** (`src/worker`, `src/pipeline`) runs the stages in order and commits
-  progress after each one, so the UI can show it live.
+  progress after each one, so the UI can show it live. On every photo it first
+  picks the subject vehicle (the large, central one) with an off-the-shelf COCO
+  model; the part and damage models only look at that vehicle, so cars parked
+  around it are ignored, and a car small in the frame is cropped and seen at a
+  higher resolution.
 - **UI** (`web/`) is plain JS served by the API: new assessment form, result page
   with part overlays, history.
 
 ## Run with Docker
 
-Needs Docker and the model weights `models/parts.pt` and `models/damage.pt`.
-The training pipeline writes them (see
-[Train models](#train-models)): `python -m src.training run parts-yolo26s --stages promote`
-and the same for `damage-yolo26s`.
+Needs Docker and three model weights in `models/`:
+
+- `parts.pt` and `damage.pt`, written by the training pipeline (see
+  [Train models](#train-models)): `python -m src.training run parts-yolo26s --stages promote`
+  and the same for `damage-yolo26s`;
+- `pretrained/yolo26s-seg.pt`, the off-the-shelf vehicle model. Training
+  downloads it; without training:
+  `python -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('models/pretrained/yolo26s-seg.pt')"`.
 
 ```bash
 cp .env.example .env

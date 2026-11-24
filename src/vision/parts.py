@@ -10,15 +10,12 @@ from typing import Any, Protocol
 import numpy as np
 
 from src.vision import pose
+from src.vision.frame import Frame
 from src.vision.schemas import SegmentationResult
 
 
 class Segmenter(Protocol):
     def predict(self, image: np.ndarray) -> SegmentationResult: ...
-
-
-def scale_points(points, factor: float) -> list[list[float]]:
-    return [[round(x * factor, 1), round(y * factor, 1)] for x, y in points]
 
 
 class PartAnalyzer:
@@ -33,16 +30,15 @@ class PartAnalyzer:
     def __init__(self, segmenter: Segmenter) -> None:
         self._segmenter = segmenter
 
-    def analyze(self, image: np.ndarray, scale: float = 1.0) -> dict[str, Any]:
+    def analyze(self, frame: Frame) -> dict[str, Any]:
         """Analyse one photo.
 
         Parameters
         ----------
-        image : np.ndarray
-            BGR image as fed to the model.
-        scale : float, optional
-            How much ``image`` was shrunk from the stored photo. Coordinates in
-            the output are divided by it, so they refer to the stored photo.
+        frame : Frame
+            What the model looks at: the subject vehicle's crop, or the whole
+            photo. Parts lying mostly off the subject are dropped before the
+            pose fit, and coordinates in the output refer to the stored photo.
 
         Returns
         -------
@@ -51,37 +47,37 @@ class PartAnalyzer:
             end) and ``pose`` (fitted, shape, yaw, pitch, roll, score, trusted,
             edges), with coordinates in the stored photo's pixels.
         """
-        result = self._segmenter.predict(image)
-        back = 1.0 / scale
+        found = [d for d in self._segmenter.predict(frame.image).detections
+                 if frame.keeps(d.polygon)]
         detections = [
             {
                 "label": detection.label,
                 # The template class ("Headlight"), shared by every label of a kind
                 "kind": detection.pose or detection.label,
                 "confidence": detection.confidence,
-                "polygon": scale_points(detection.polygon, back),
-                "box": [round(edge * back, 1) for edge in detection.box],
+                "polygon": frame.to_stored(detection.polygon),
+                "box": frame.box_to_stored(detection.box),
                 "landmark": None,
                 # What the class name says; the fit fills in the rest
                 "side": detection.side,
                 "end": detection.end,
             }
-            for detection in result.detections
+            for detection in found
         ]
 
         pose_out: dict[str, Any] = {"fitted": False}
         if detections:
-            height, width = image.shape[:2]
-            boxes = np.array([d.box for d in result.detections], dtype=float)
+            height, width = frame.image.shape[:2]
+            boxes = np.array([d.box for d in found], dtype=float)
             centres = np.column_stack([
                 (boxes[:, 0] + boxes[:, 2]) / 2 / max(width, 1),
                 (boxes[:, 1] + boxes[:, 3]) / 2 / max(height, 1),
             ])
             fit = pose.fit(
-                [d.pose or d.label for d in result.detections],
+                [d.pose or d.label for d in found],
                 centres,
-                sides=[d.side for d in result.detections],
-                ends=[d.end for d in result.detections],
+                sides=[d.side for d in found],
+                ends=[d.end for d in found],
             )
             if fit is not None:
                 for index, detection in enumerate(detections):
@@ -99,7 +95,7 @@ class PartAnalyzer:
                     "score": round(fit.score, 4),
                     "trusted": fit.trusted,
                     "edges": [
-                        scale_points(segment, back)
+                        frame.to_stored(segment)
                         for segment in pose.wireframe_segments(fit, boxes)
                     ],
                 }

@@ -96,6 +96,21 @@ def build_damage_analyzer(block: dict):
     return DamageAnalyzer(build_segmenter(block), kinds)
 
 
+def build_vehicle_finder(block: dict):
+    from src.vision.schemas import VehicleClass
+    from src.vision.segmenter import VehicleSegmenter
+    from src.vision.vehicle import VehicleFinder
+
+    labels = block.get("classes", [])
+    segmenter = VehicleSegmenter(
+        block["weights"],
+        {label: VehicleClass(label) for label in labels},
+        conf=float(block.get("conf", 0.4)),
+        imgsz=int(block.get("imgsz", 640)),
+    )
+    return VehicleFinder(segmenter, labels)
+
+
 def build_worker_services(config: dict) -> WorkerServices:
     # Imported here so the API process never pulls in OpenCV-heavy stage code
     from src.pipeline.stages import (
@@ -115,11 +130,15 @@ def build_worker_services(config: dict) -> WorkerServices:
 
     vision = config["vision"]
     damage = vision.get("damage")
+    vehicle = vision.get("vehicle")
 
     stages = [
         LoadPhotosStage(file_store),
         VehicleStage(),
-        PartsStage(PartAnalyzer(build_segmenter(vision["parts"]))),
+        PartsStage(
+            PartAnalyzer(build_segmenter(vision["parts"])),
+            build_vehicle_finder(vehicle) if vehicle else None,
+        ),
         DamageStage(build_damage_analyzer(damage) if damage else None),
         CostStage(),
         AdviceStage(),

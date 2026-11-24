@@ -17,6 +17,7 @@ from src.pipeline.stages import (
     shrink,
 )
 from src.storage.file_store import InMemoryFileStore
+from src.vision.frame import Frame
 from src.vision.parts import PartAnalyzer
 from src.vision.schemas import Detection, SegmentationResult
 from tests.conftest import image_bytes
@@ -166,5 +167,5 @@ def test_large_photos_are_shrunk_and_coordinates_scaled_back(setup):
     assert scale == 0.5
 
     segmenter = FakeSegmenter([detection("Bumper", (10.0, 20.0, 30.0, 40.0))])
-    out = PartAnalyzer(segmenter).analyze(small, scale)
+    out = PartAnalyzer(segmenter).analyze(Frame.whole(small, scale))
     assert out["detections"][0]["box"] == [20.0, 40.0, 60.0, 80.0]

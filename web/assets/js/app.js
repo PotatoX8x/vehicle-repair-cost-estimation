@@ -320,7 +320,7 @@ function fillLot(form, fields, lot) {
 }
 
 async function renderResult(id, token) {
-  const state = { photo: 0, showParts: true, showDamage: true, showWire: true, lastUpdate: null, data: null };
+  const state = { photo: 0, showParts: true, showDamage: true, showWire: true, showVehicle: true, lastUpdate: null, data: null };
 
   while (token === routeToken) {
     const data = await api.get(id);
@@ -443,6 +443,12 @@ function drawViewer(state) {
       damagePolygons[index] = poly;
     }
   }
+  if (analysis?.vehicle && state.showVehicle) {
+    overlay.prepend(s('polygon', {
+      class: 'vehicle',
+      points: analysis.vehicle.polygon.map(([x, y]) => `${x},${y}`).join(' '),
+    }));
+  }
   if (analysis?.pose?.fitted && state.showWire) {
     const wire = s('g', { class: `wire${analysis.pose.trusted ? '' : ' is-doubtful'}` });
     for (const [[x1, y1], [x2, y2]] of analysis.pose.edges) wire.append(s('line', { x1, y1, x2, y2 }));
@@ -496,6 +502,7 @@ function drawViewer(state) {
         h('span', { class: 'conf' }, `${Math.round(det.confidence * 100)}%`));
         return rows[index];
       })),
+      h('p', { class: 'muted' }, vehicleText(analysis.vehicle)),
       h('p', { class: 'muted' }, poseText(analysis.pose)),
       damageList);
   }
@@ -504,7 +511,7 @@ function drawViewer(state) {
     h('div', { class: 'panel' },
       h('h2', { class: 'panel-title' }, `Photo ${state.photo + 1} of ${photos.length}`),
       stageBox,
-      h('div', { class: 'viewer-controls' }, toggle('showParts', 'Parts'), toggle('showDamage', 'Damage'), toggle('showWire', 'Orientation')),
+      h('div', { class: 'viewer-controls' }, toggle('showParts', 'Parts'), toggle('showDamage', 'Damage'), toggle('showVehicle', 'Vehicle'), toggle('showWire', 'Orientation')),
       filmstrip),
     h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Parts in this photo'), side));
 }
@@ -573,6 +580,14 @@ function moveTooltip(tooltip, box, event) {
   const y = Math.min(event.clientY - frame.top + 14, frame.height - size.height - margin);
   tooltip.style.left = `${Math.max(margin, x)}px`;
   tooltip.style.top = `${Math.max(margin, y)}px`;
+}
+
+function vehicleText(vehicle) {
+  if (!vehicle) return 'Whole photo analysed: no vehicle stands out in it.';
+  const others = vehicle.others === 1 ? '1 other vehicle' : `${vehicle.others} other vehicles`;
+  return vehicle.others
+    ? `Only the ${vehicle.label} in the dashed outline is analysed; ${others} ignored.`
+    : `The ${vehicle.label} in the dashed outline is analysed.`;
 }
 
 function poseText(pose) {

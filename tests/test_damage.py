@@ -8,6 +8,7 @@ import pytest
 from src.pipeline.context import LoadedPhoto, PhotoRef, PipelineContext
 from src.pipeline.stages import DamageStage
 from src.vision.damage import MIN_ON_PART, DamageAnalyzer, locate, summarise
+from src.vision.frame import Frame
 from src.vision.schemas import Detection, SegmentationResult
 
 
@@ -37,7 +38,7 @@ def test_damage_goes_to_the_part_holding_most_of_it():
     placed = locate(square(60, 10, 120, 50), (60, 10, 120, 50), parts)
 
     assert placed["part_index"] == 0
-    assert placed["part"] == "Door"
+    assert placed["part"] == "door"
     assert placed["on_part"] == pytest.approx(40 / 60, abs=0.02)
 
 
@@ -73,8 +74,8 @@ def test_a_damage_type_prefers_the_part_it_belongs_to():
              part("Headlight", (40, 40, 60, 60))]
     box = (20, 20, 120, 80)
 
-    assert locate(square(*box), box, parts)["part"] == "Front bumper"
-    assert locate(square(*box), box, parts, frozenset({"Headlight"}))["part"] == "Headlight"
+    assert locate(square(*box), box, parts)["part"] == "front bumper"
+    assert locate(square(*box), box, parts, frozenset({"Headlight"}))["part"] == "headlight"
 
 
 def test_without_parts_nothing_is_attached():
@@ -93,11 +94,12 @@ def test_a_degenerate_box_is_not_attached():
 def test_the_analyzer_scales_coordinates_back_to_the_stored_photo():
     segmenter = FakeSegmenter([damage("Dent", (10.0, 10.0, 20.0, 20.0))])
     parts = [part("Door", (0, 0, 100, 100))]
-    out = DamageAnalyzer(segmenter).analyze(np.zeros((50, 50, 3), np.uint8), 0.5, parts)
+    frame = Frame.whole(np.zeros((50, 50, 3), np.uint8), 0.5)
+    out = DamageAnalyzer(segmenter).analyze(frame, parts)
 
     det = out["detections"][0]
     assert det["box"] == [20.0, 20.0, 40.0, 40.0]
-    assert det["part"] == "Door"
+    assert det["part"] == "door"
     assert det["area"] == pytest.approx(400.0)
 
 
@@ -107,9 +109,9 @@ def test_the_analyzer_applies_the_configured_part_kinds():
              part("Front left headlight", (40, 40, 60, 60), kind="Headlight")]
     analyzer = DamageAnalyzer(segmenter, {"Broken lamp": ["Headlight", "Rear light"]})
 
-    out = analyzer.analyze(np.zeros((100, 200, 3), np.uint8), 1.0, parts)
+    out = analyzer.analyze(Frame.whole(np.zeros((100, 200, 3), np.uint8)), parts)
 
-    assert out["detections"][0]["part"] == "Front left headlight"
+    assert out["detections"][0]["part"] == "front left headlight"
 
 
 def test_the_summary_lists_each_part_once_with_the_best_confidence():
@@ -165,6 +167,27 @@ def test_the_stage_places_damage_on_the_parts_of_the_same_photo():
     result = DamageStage(DamageAnalyzer(segmenter)).run(ctx)
 
     assert "stub" not in result
-    assert result["photos"][0]["detections"][0]["part"] == "Hood"
-    assert result["damaged_parts"][0]["part"] == "Hood"
+    assert result["photos"][0]["detections"][0]["part"] == "hood"
+    assert result["damaged_parts"][0]["part"] == "hood"
     assert result["damaged_parts"][0]["damage"][0]["type"] == "Dent"
+
+
+def test_a_named_and_an_unnamed_sighting_of_a_part_merge():
+    # The pose named the door on one photo; on the other it kept the model's label
+    named = [part("Front left door", (0, 0, 100, 100), landmark="front left door")]
+    unnamed = [part("Front left door", (0, 0, 100, 100))]
+    photos = [
+        {"photo_id": "a", "detections": [
+            {"label": "Dent", "confidence": 0.7, "part_share": 0.1,
+             **{k: v for k, v in locate(square(10, 10, 40, 40), (10, 10, 40, 40), named).items()
+                if k in ("part", "side", "end")}}]},
+        {"photo_id": "b", "detections": [
+            {"label": "Scratch", "confidence": 0.6, "part_share": 0.1,
+             **{k: v for k, v in locate(square(10, 10, 40, 40), (10, 10, 40, 40), unnamed).items()
+                if k in ("part", "side", "end")}}]},
+    ]
+
+    (entry,) = summarise(photos)
+
+    assert entry["part"] == "front left door"
+    assert entry["photos"] == 2

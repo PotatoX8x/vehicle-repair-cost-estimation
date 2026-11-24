@@ -16,7 +16,9 @@ from src.domain.lot import vin_check_digit_ok
 from src.pipeline.context import LoadedPhoto, PipelineContext
 from src.storage.file_store import FileStore
 from src.vision.damage import DamageAnalyzer, summarise
+from src.vision.frame import Frame
 from src.vision.parts import PartAnalyzer
+from src.vision.vehicle import VehicleFinder
 
 logger = logging.getLogger(__name__)
 
@@ -86,22 +88,35 @@ class VehicleStage:
 
 
 class PartsStage:
-    """Segment parts on every photo and name them with the fitted pose."""
+    """Segment parts on every photo and name them with the fitted pose.
+
+    With a vehicle finder, only the subject vehicle of each photo is analysed;
+    without one, the whole photo is.
+    """
 
     name = "parts"
 
-    def __init__(self, analyzer: PartAnalyzer) -> None:
+    def __init__(self, analyzer: PartAnalyzer, finder: VehicleFinder | None = None) -> None:
         self._analyzer = analyzer
+        self._finder = finder
 
     def run(self, ctx: PipelineContext) -> list[dict[str, Any]]:
         output = []
         for photo in ctx.photos:
             loaded = ctx.images[photo.id]
-            analysis = self._analyzer.analyze(loaded.image, loaded.scale)
-            output.append({"photo_id": str(photo.id), **analysis})
+            if self._finder is None:
+                frame, vehicle = Frame.whole(loaded.image, loaded.scale), None
+            else:
+                frame, vehicle = self._finder.frame(loaded.image, loaded.scale)
+            loaded.frame = frame
+            analysis = self._analyzer.analyze(frame)
+            output.append({"photo_id": str(photo.id), "vehicle": vehicle, **analysis})
             logger.info(
-                "Assessment %s photo %s: %d parts, pose %s",
-                ctx.assessment_id, photo.id, len(analysis["detections"]),
+                "Assessment %s photo %s: %s, %d parts, pose %s",
+                ctx.assessment_id, photo.id,
+                f"{vehicle['label']} framed, {vehicle['others']} other(s) ignored"
+                if vehicle else "whole photo",
+                len(analysis["detections"]),
                 "fitted" if analysis["pose"]["fitted"] else "not fitted",
             )
         return output
@@ -132,9 +147,8 @@ class DamageStage:
         photos = []
         for photo in ctx.photos:
             loaded = ctx.images[photo.id]
-            analysis = self._analyzer.analyze(
-                loaded.image, loaded.scale, parts.get(str(photo.id), [])
-            )
+            frame = loaded.frame or Frame.whole(loaded.image, loaded.scale)
+            analysis = self._analyzer.analyze(frame, parts.get(str(photo.id), []))
             photos.append({"photo_id": str(photo.id), **analysis})
             logger.info("Assessment %s photo %s: %d damage(s)",
                         ctx.assessment_id, photo.id, len(analysis["detections"]))

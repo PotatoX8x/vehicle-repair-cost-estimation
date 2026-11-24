@@ -312,6 +312,15 @@
   stroke-dasharray: none;
 }
 
+.overlay polygon.vehicle {
+  fill: none;
+  stroke: #ffffff;
+  stroke-opacity: 0.7;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+
 /* The wireframe must not swallow the pointer, or parts under it cannot be hovered */
 .overlay .wire {
   pointer-events: none;

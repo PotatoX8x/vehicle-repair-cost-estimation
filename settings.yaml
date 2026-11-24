@@ -26,6 +26,15 @@ queue:
   broker_url: ${REDIS_URL:-redis://localhost:6379/0}
 
 vision:
+  # Subject vehicle: an off-the-shelf COCO model finds every vehicle, the large
+  # and central one is cropped and the part and damage models only look at it.
+  # Remove the block to analyse the whole photo
+  vehicle:
+    weights: ${PROJECT_ROOT}/models/pretrained/yolo26s-seg.pt
+    conf: 0.4
+    imgsz: 640
+    classes: [car, truck, bus]
+
   # Weights come from the training pipeline (--stages promote); conf is the
   # threshold from the model card, models/<name>.json
   parts:
