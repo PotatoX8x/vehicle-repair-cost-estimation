@@ -4,7 +4,10 @@ Supported ``source.kind`` values:
 
 - ``url``: download the archive into the downloads folder (kept, so a rerun
   does not download again) and extract it;
-- ``path``: a local directory, used in place, or a local archive, extracted.
+- ``path``: a local directory, used in place, or a local archive, extracted;
+- ``roboflow``: a dataset version exported by Roboflow (``project:
+  workspace/project``, ``version``, ``export``, default ``yolov8``), fetched
+  with the API key from ``api_key`` and kept like a ``url`` archive.
 
 ``source.root`` then points at the folder inside that holds the data.
 """
@@ -12,6 +15,7 @@ Supported ``source.kind`` values:
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import shutil
 import ssl
@@ -56,12 +60,17 @@ def _check_sha256(path: Path, expected: str | None) -> None:
         )
 
 
-def download(url: str, target: Path) -> Path:
-    """Download ``url`` to ``target`` through a temporary file, logging progress."""
+def download(url: str, target: Path, label: str | None = None) -> Path:
+    """Download ``url`` to ``target`` through a temporary file, logging progress.
+
+    ``label`` names the download in logs and errors instead of the URL, for
+    URLs that carry credentials.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
     request = urllib.request.Request(url, headers={"User-Agent": "vrce-training"})
-    logger.info("Downloading %s", url)
+    label = label or url
+    logger.info("Downloading %s", label)
     try:
         with urllib.request.urlopen(request, timeout=60, context=_ssl_context()) as response:
             total = int(response.headers.get("Content-Length") or 0)
@@ -77,9 +86,37 @@ def download(url: str, target: Path) -> Path:
                         next_report += 0.1
     except OSError as exc:
         partial.unlink(missing_ok=True)
-        raise TrainingError(f"Download of {url} failed: {exc}") from exc
+        raise TrainingError(f"Download of {label} failed: {exc}") from exc
     partial.replace(target)
     return target
+
+
+ROBOFLOW_API = "https://api.roboflow.com"
+
+
+def roboflow_export_link(location: str, export: str, api_key: str | None, dataset: str) -> str:
+    """The download link of a Roboflow dataset export.
+
+    Errors never include the request URL, which carries the API key.
+    """
+    if not api_key:
+        raise TrainingError(
+            f"Dataset '{dataset}' comes from Roboflow and needs an API key: set "
+            "ROBOFLOW_API_KEY in .env (Roboflow > Settings > API keys)."
+        )
+    url = f"{ROBOFLOW_API}/{location}/{export}?api_key={api_key}"
+    try:
+        with urllib.request.urlopen(url, timeout=60, context=_ssl_context()) as response:
+            reply = json.load(response)
+    except OSError as exc:
+        reason = getattr(exc, "code", None) or type(exc).__name__
+        raise TrainingError(f"Roboflow refused the export of {location} ({reason}).") from None
+    link = (reply.get("export") or {}).get("link")
+    if not link:
+        raise TrainingError(
+            f"Roboflow has no {export} export of {location} ready yet; try again in a minute."
+        )
+    return link
 
 
 def is_archive(path: Path) -> bool:
@@ -117,6 +154,13 @@ def fetch(spec: DatasetSpec, paths: Paths, *, force: bool = False) -> Path:
         if not archive.is_file():
             download(source.location, archive)
         _check_sha256(archive, source.sha256)
+    elif source.kind == "roboflow":
+        name = f"{source.location.replace('/', '-')}-{source.export}.zip"
+        archive = paths.downloads / name
+        if not archive.is_file():
+            link = roboflow_export_link(source.location, source.export, source.api_key, spec.name)
+            download(link, archive, label=f"roboflow:{source.location} ({source.export})")
+        _check_sha256(archive, source.sha256)
     elif source.kind == "path":
         location = Path(source.location)
         if location.is_dir():
@@ -130,7 +174,7 @@ def fetch(spec: DatasetSpec, paths: Paths, *, force: bool = False) -> Path:
         _check_sha256(archive, source.sha256)
     else:
         raise TrainingError(
-            f"Dataset '{spec.name}': unknown source kind '{source.kind}' (url, path)."
+            f"Dataset '{spec.name}': unknown source kind '{source.kind}' (url, path, roboflow)."
         )
 
     if force or not marker.is_file():

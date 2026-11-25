@@ -36,6 +36,11 @@ PLACED_BY: dict[str, tuple[str, ...]] = {
     "Headlight": ("side",),
     "Rear light": ("side",),
     "Bumper": ("end",),
+    "Fender": ("side",),
+    "Quarter panel": ("side",),
+    "Rocker panel": ("side",),
+    "Window": ("side", "end"),
+    "License plate": ("end",),
 }
 
 # Which face of the car a part kind sits on: a flank (left or right side) or an
@@ -47,6 +52,11 @@ FACE: dict[str, str] = {
     "Headlight": "end",
     "Rear light": "end",
     "Bumper": "end",
+    "Fender": "flank",
+    "Quarter panel": "flank",
+    "Rocker panel": "flank",
+    "Window": "flank",
+    "License plate": "end",
 }
 
 # Kinds whose end is fixed by what they are, used as front and rear references
@@ -57,6 +67,9 @@ KIND_END: dict[str, str] = {
     "Rear glass": "rear",
     "Trunk": "rear",
     "Rear light": "rear",
+    "Grille": "front",
+    "Fender": "front",
+    "Quarter panel": "rear",
 }
 
 NAMES: dict[str, str] = {
@@ -66,6 +79,11 @@ NAMES: dict[str, str] = {
     "Headlight": "front {side} headlight",
     "Rear light": "rear {side} light",
     "Bumper": "{end} bumper",
+    "Fender": "front {side} fender",
+    "Quarter panel": "rear {side} quarter panel",
+    "Rocker panel": "{side} rocker panel",
+    "Window": "{end} {side} window",
+    "License plate": "{end} license plate",
 }
 
 CHECKPOINTS = {

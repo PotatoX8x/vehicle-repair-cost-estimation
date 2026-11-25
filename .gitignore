@@ -8,6 +8,11 @@ models/pretrained/
 runs/
 /data/*
 !/data/samples/
+/data/samples/*
+!/data/samples/README.md
+!/data/samples/chevrolet-sonic-side/
+!/data/samples/subaru-levorg-front/
 .ruff_cache/
 /docs
 /notebooks
+CLAUDE.md

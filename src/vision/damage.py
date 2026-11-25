@@ -16,7 +16,7 @@ import numpy as np
 from src.vision.frame import Frame, polygon_mask
 from src.vision.parts import Segmenter
 
-# Share of a damage's own area that must lie on a part for it to be attached.
+# Share of a damage's own area that must lie on a part for it to be attached
 # Below this the damage sits mostly on something the part model did not find
 # (a sill, a pillar, the background) and is reported without a part
 MIN_ON_PART = 0.15

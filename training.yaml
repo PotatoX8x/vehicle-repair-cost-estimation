@@ -35,7 +35,7 @@ datasets:
       url: https://github.com/ultralytics/assets/releases/download/v0.0.0/carparts-seg.zip
     format: yolo
     task: segment
-    # Source name -> target name; null drops the class, a shared target merges.
+    # Source name -> target name; null drops the class, a shared target merges
     # Classes not listed keep their name
     classes:
       object: null # anything that is not a car part
@@ -60,6 +60,38 @@ datasets:
       val: {images: val2017, annotations: annotations/instances_val2017.json}
       test: {images: test2017, annotations: annotations/instances_test2017.json}
 
+  carpanels:
+    description: Car part instance segmentation without left/right, 21 classes including fender, quarter panel, rocker panel and roof (Roboflow, CC BY 4.0)
+    source:
+      kind: roboflow
+      project: car-damaged-detection-e66m0/car-part-detection-with-damage-part
+      version: 2 # original image sizes, no augmentation
+      api_key: ${ROBOFLOW_API_KEY:-}
+    format: yolo
+    task: segment
+    classes: # identifiers; the service names the side from the orientation
+      Front-door: front_door
+      Back-door: back_door
+      Front-wheel: front_wheel
+      Back-wheel: back_wheel
+      Front-window: front_window
+      Back-window: back_window
+      Windshield: windshield
+      Back-windshield: back_windshield
+      Headlight: headlight
+      Tail-light: tail_light
+      Front-bumper: front_bumper
+      Back-bumper: back_bumper
+      Fender: fender
+      Quarter-panel: quarter_panel
+      Rocker-panel: rocker_panel
+      Roof: roof
+      Hood: hood
+      Trunk: trunk
+      Grille: grille
+      Mirror: mirror
+      License-plate: license_plate
+
 # Shared settings for groups of experiments. An experiment names one with
 # 'template'; its own keys win, and nested blocks (train, validate) are merged
 # key by key, so overriding one train argument keeps the others
@@ -71,6 +103,12 @@ templates:
       # Class names carry left/right, and a mirrored image would keep the old
       # label (front_left_door drawn on the right), so no horizontal flips
       fliplr: 0.0
+  panels:
+    dataset: carpanels
+    output: parts
+    train:
+      # No left/right in these labels, so mirrored images stay correct
+      fliplr: 0.5
   damage:
     dataset: cardd
     output: damage
@@ -93,6 +131,11 @@ experiments:
   parts-yolo26s:
     template: parts
     model: yolo26s-seg.pt
+
+  panels-yolo26s:
+    template: panels
+    model: yolo26s-seg.pt
+    description: Adds fender, quarter panel, rocker panel and roof; sides come from the orientation
 
   damage-yolo11s:
     template: damage

@@ -30,13 +30,13 @@ browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, s
 Needs Docker and four model weights in `models/`:
 
 - `parts.pt` and `damage.pt`, written by the training pipeline (see
-  [Train models](#train-models)): `python -m src.training run parts-yolo26s --stages promote`
+  [Train models](#train-models)): `python -m src.training run panels-yolo26s --stages promote`
   and the same for `damage-yolo26s`;
 - `pretrained/yolo26s-seg.pt`, the off-the-shelf vehicle model. Training
   downloads it; without training:
   `python -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('models/pretrained/yolo26s-seg.pt')"`;
 - `pretrained/orient-anything/`, the orientation model that names what part
-  labels leave open (which wheel): `python -m src.vision.orientation download`
+  labels leave open (the side, which wheel): `python -m src.vision.orientation download`
   (Orient Anything base, weights CC BY 4.0).
 
 ```bash
@@ -96,6 +96,9 @@ python -m src.training run parts-yolo26s --stages promote # make it the served m
 python -m src.training report # compare runs: runs/train/report.md
 ```
 
+- `carpanels` (Roboflow, 21 part classes without sides, damaged cars) is the
+  served part model's dataset. It needs a free Roboflow API key in `.env`
+  (`ROBOFLOW_API_KEY`); the export is downloaded once.
 - `carparts` (Ultralytics, 23 part classes with sides) downloads by itself.
   Its experiments train without horizontal flips, because a mirrored photo
   would keep the label `front_left_door` on what is now the right door.
@@ -130,7 +133,25 @@ the datasets from `data/`.
 }
 ```
 
-**Carparts segmentation** (part model):
+**Car Part Detection with Damage Part** (part model), CC BY 4.0, v2:
+https://universe.roboflow.com/car-damaged-detection-e66m0/car-part-detection-with-damage-part
+
+```bibtex
+@misc{ car-part-detection-with-damage-part_dataset,
+  title = { Car-Part-Detection-with-Damage-Part Dataset },
+  type = { Open Source Dataset },
+  author = { Car Damaged Detection },
+  howpublished = { \url{ https://universe.roboflow.com/car-damaged-detection-e66m0/car-part-detection-with-damage-part } },
+  url = { https://universe.roboflow.com/car-damaged-detection-e66m0/car-part-detection-with-damage-part },
+  journal = { Roboflow Universe },
+  publisher = { Roboflow },
+  year = { 2023 },
+  month = { aug },
+  note = { visited on 2026-11-25 },
+}
+```
+
+**Carparts segmentation** (part model with sided labels):
 
 ```bibtex
 @misc{ car-seg-un1pm_dataset,

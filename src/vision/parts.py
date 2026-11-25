@@ -1,9 +1,8 @@
 """Part segmentation for one photo, with each part named, as plain data.
 
-The part model's labels already carry a side and an end for most parts
-(``front_left_door``); it is right about the side 98% of the time on the carparts
-test split. What a label leaves open (which wheel, the side of an unsided door)
-follows from the car's orientation: :mod:`src.vision.orientation`.
+A part label may carry an end (``front_door``) or a side and an end.
+What a label leaves open (the side, which wheel) follows
+from the car's orientation: :mod:`src.vision.orientation`.
 """
 
 from typing import Any, Protocol

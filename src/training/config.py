@@ -25,6 +25,9 @@ TASKS: tuple[str, ...] = ("segment", "detect")
 
 # The pipeline sets these itself; an experiment that sets them would break the
 # run layout (data, project, name) or silently resume another run
+# Source kind -> the key in training.yaml that says where the data is
+SOURCE_LOCATION = {"url": "url", "path": "path", "roboflow": "project"}
+
 RESERVED_TRAIN_ARGS: frozenset[str] = frozenset({"data", "project", "name", "exist_ok", "resume"})
 
 
@@ -93,14 +96,19 @@ class Paths:
 class SourceSpec:
     """Where a dataset's files come from.
 
-    ``kind`` is ``url`` (an archive to download) or ``path`` (a local directory
-    or archive). ``root`` is the directory inside it that holds the data.
+    ``kind`` is ``url`` (an archive to download), ``path`` (a local directory
+    or archive) or ``roboflow`` (a dataset version exported by Roboflow, located
+    as ``workspace/project/version``). ``root`` is the directory inside it that
+    holds the data.
     """
 
     kind: str
     location: str
     root: str = ""
     sha256: str | None = None
+    # Roboflow only: export format, and the API key
+    export: str = ""
+    api_key: str | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -126,9 +134,16 @@ class DatasetSpec:
             raise TrainingError(f"'{where}' must be a mapping.")
         source_raw = _block(raw, "source", where)
         kind = str(_require(source_raw, "kind", f"{where}.source"))
-        location = str(_require(source_raw, "url" if kind == "url" else "path", f"{where}.source"))
+        if kind not in SOURCE_LOCATION:
+            raise TrainingError(
+                f"'{where}.source.kind' must be one of {', '.join(SOURCE_LOCATION)}, not '{kind}'."
+            )
+        location = str(_require(source_raw, SOURCE_LOCATION[kind], f"{where}.source"))
         if kind == "path":
             location = str(_resolve(location, root))
+        if kind == "roboflow":
+            version = _require(source_raw, "version", f"{where}.source")
+            location = f"{location.strip('/')}/{version}"
 
         task = str(raw.get("task") or "segment")
         if task not in TASKS:
@@ -153,6 +168,8 @@ class DatasetSpec:
                 location=location,
                 root=str(source_raw.get("root") or ""),
                 sha256=source_raw.get("sha256"),
+                export=str(source_raw.get("export") or ("yolov8" if kind == "roboflow" else "")),
+                api_key=source_raw.get("api_key") or None,
             ),
             format=str(_require(raw, "format", where)),
             task=task,
