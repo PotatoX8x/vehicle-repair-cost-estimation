@@ -8,9 +8,10 @@ an LLM recommendation.
 ## Architecture
 
 ```
-browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, stage results
+browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, stage results, cost catalogue
              │       └──────► SeaweedFS (S3)  photo files
-             └─► Redis (Celery) ──► worker ──► vehicle, part, orientation and damage models, later cost / LLM
+             └─► Redis (Celery) ──► worker ──► vehicle, part, orientation and damage models,
+                                                repair cost, later the LLM
 ```
 
 - **API** (`src/api`) validates uploads, stores photos, records the assessment,
@@ -23,7 +24,8 @@ browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, s
   around it are ignored, and a car small in the frame is cropped and seen at a
   higher resolution.
 - **UI** (`web/`) is plain JS served by the API: new assessment form, result page
-  with part overlays, history.
+  with part overlays and the repair cost, history.
+- **Database** schema is managed by Alembic migrations (`src/db/migrations`).
 
 ## Run with Docker
 
@@ -44,9 +46,12 @@ cp .env.example .env
 docker compose up --build
 ```
 
+Before the API and the worker start, the `migrate` service brings the database
+schema up to date and makes the cost catalogue equal the files in
+`costs/seed/`.
+
 Open http://localhost:8000. The API docs are at http://localhost:8000/docs and the
 SeaweedFS file browser at http://localhost:8888.
-
 
 The worker runs on CPU by default. For an NVIDIA GPU:
 
@@ -66,9 +71,129 @@ python -m venv .venv
 pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130 # or /whl/cpu
 pip install --group dev
 
+alembic -c pyproject.toml upgrade head
+python -m src.cost seed
+
 uvicorn --factory src.api.app:create_app --reload
 celery -A src.worker.celery_app worker --loglevel=info --pool=solo
 ```
+
+A change to the models in `src/db` needs a migration:
+
+```bash
+alembic -c pyproject.toml revision --autogenerate -m "What changed"
+```
+
+## Repair cost
+
+The worker prices the damaged parts against the cost catalogue in PostgreSQL.
+All amounts are US dollars.
+
+The damage of all photos is first merged into one entry per part:
+
+- Each damage type keeps its own share of the part. Separate damages of one
+  type in one photo add up (three dents of 10% cover 30%), while overlapping
+  outlines of one damage count once; across photos the largest share counts,
+  so a dent seen from two angles counts once.
+- Same-named pieces that touch each other are one part, and so are all the
+  pieces of a part the car has one of (a hood, or a bumper at each end). A
+  panel found in pieces is measured as a whole. Lights and windows are made of units
+  (the two halves of a rear light, a door's glass and the fixed glass behind
+  it): those are measured unit by unit, and the part takes the share of the
+  unit the damage covers most.
+- Same-named pieces apart from each other are separate parts: the two
+  headlights seen from the front under a partial name, or a far-side part
+  named like the near one. Of fully named parts, the near one is the part
+  the name stands for: the largest, as a far-side part is mostly hidden by
+  the car. A part the frame cuts may look smaller; it is the near one when
+  it also lies furthest towards its side of the car, which the photo's
+  orientation tells, except near a straight side view, where the car's width
+  hardly shows. The others count towards the high total only, as one line.
+- A light or window whose pieces touch only in a chain may be more than one
+  part: two rear lights and a light bar between them look like one light of
+  three units. It counts once in full and once more towards the high total
+  only, so a light is never counted twice in the low total. Lights named by
+  their position in a rear view are not counted again: the light bar there
+  joins one of two lights the photo already tells apart.
+- A photo in which the part runs out of the frame is used for its share only
+  when no photo shows the part whole.
+- A part a photo could not name fully ("rear door") is folded into the one
+  named part it can be ("rear left door"), never into a part that the same
+  photo shows apart from it. When it could be several, it stays a line of its
+  own that counts towards the high total only.
+- Two parts one photo shows under the same partial name (both headlights
+  from the front, side unknown) stay two lines. When a photo elsewhere names
+  one of them ("left headlight"), either could be it, so both count towards
+  the high total only. Another front photo shows the same headlights again,
+  so of all the headlights the photos show, only as many as one photo shows
+  count in full. They are picked rank by rank: the dearest headlight of any
+  photo, then the dearest second headlight of any photo, so the worst damage
+  seen is priced and one headlight seen twice is not. The rest count towards
+  the high total only.
+
+Then:
+
+1. Each damage type on a part picks an action through the **damage rules**,
+   by how much of the part it covers: refinish, light repair (on glass, lamps
+   and wheels: polishing or refurbishing), heavy repair or replace. The most
+   severe action on a part wins. Damage with no rule for the part (a broken
+   lamp found on a door) is listed but not priced.
+2. The action is priced from the catalogue rows for the vehicle: the part
+   price from the cheapest to the dearest available quality (aftermarket,
+   used, OEM), the labour hours at the body or paint rate, and paint materials
+   for painted panels. When a repair would cost more than replacing the part,
+   or cannot be priced, the part is replaced.
+3. **Allowances** add damage the photos cannot show, from the lot details:
+   deployed airbags, frame damage, a car that does not run.
+4. The total is a range. Damage detected with low confidence counts towards the
+   high end only: when it would need more work than the confident damage on
+   the same part, a second line adds the difference to the high end. The ratio
+   to the retail value hints at a total loss.
+
+Catalogue rows apply to a **vehicle scope** (`vehicle_scopes.csv`): a segment
+(economy, mid, premium, luxury, found from the make or model in
+`make_segments.csv`), a make, a model, a range of years, a trim ("amg line"),
+or a mix of these. Make, model and trim may list alternatives separated by
+`|` ("a class|a|a220"); a model matches the start of the lot's model word by
+word, and a trim matches whole words. A scope names at least one of these.
+For a given car the most specific matching scope wins: trim, then years, then
+model, then make, then segment; a row without a scope applies to any car. So a Tesla Model 3 gets its own windscreen price and the general
+premium prices for everything else.
+
+- A **variant** names a version of a part that cars of one scope may or may
+  not have (halogen or LED headlights). The lot does not say which, so the
+  price spans all of them.
+- A quality without a row is not available for the scope; a part without any
+  row for the car is reported as hard to source, never priced at zero.
+- A scope's **import markup** raises its own part prices (quoted in the US,
+  before shipping and customs); prices from other scopes that apply to the
+  same car are left as they are. A price's **lead time** says how long the
+  part takes to arrive.
+
+Each estimate is also stored as rows (`cost_estimates`, `cost_lines`) with the
+amounts copied, so later price changes never alter it.
+
+The catalogue is loaded from one CSV file per table in `costs/seed/`. Rows refer
+to each other by code, and every amount cites a row of `price_sources.csv`.
+Rows with `valid_from` keep their history: a new price is a new row with a
+later date. To apply edited files:
+
+```bash
+python -m src.cost seed --prune # or: docker compose run --rm migrate
+```
+
+Without `--prune`, rows the files no longer list stay in the database and are
+reported; with it they are deleted, and estimates already made keep their
+amounts. The import validates every row first and reports problems by file and
+line: unknown columns, extra cells, references to rows the files do not list,
+allowance values the lot can never have, and two scopes that can match the
+same car when neither is more specific (overlapping years, "3" and "3 series",
+trims where one holds the other or they overlap, such as "amg" and "amg
+line" or "amg line" and "line night"). Nothing is written while any problem
+remains. Other trims ("amg line" and "night edition") are allowed; for a car
+whose trim names both, a row both scopes have is taken from the first by
+code, and the line says so. The
+prices in `costs/seed/` are placeholders.
 
 ## Train models
 
@@ -178,3 +303,10 @@ ruff check .
 With the packages from [Develop without Docker](#develop-without-docker)
 installed, the tests need no GPU, no weights and no running services: they use SQLite in
 memory, an in-memory file store and a stub segmenter.
+
+The migration tests need a PostgreSQL database they may empty, and are skipped
+without one:
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://vrce:vrce@127.0.0.1:5432/vrce_test pytest tests/test_migrations.py
+```

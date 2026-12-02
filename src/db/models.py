@@ -1,18 +1,49 @@
-"""Relational model.
+"""Relational model: assessments, their photos and their cost estimates.
 
-Stage outputs live in one JSON column for now: while most stages are stubs
-their shape keeps changing, and normalising them into tables (damaged parts,
-cost lines) is worth doing once each stage is real.
+Stage outputs also live in the assessment's ``results`` JSON, which is what the
+UI reads. The cost estimate is additionally kept as rows, so estimates can be
+queried across assessments. The cost catalogue is in :mod:`src.db.catalogue`.
+
+The schema is created and changed by Alembic migrations (``src/db/migrations``).
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Text,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
+
+# The names PostgreSQL gives constraints itself, so migrations can refer to them
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "%(table_name)s_%(column_0_N_name)s_key",
+    "ck": "%(table_name)s_%(constraint_name)s_check",
+    "fk": "%(table_name)s_%(column_0_N_name)s_fkey",
+    "pk": "%(table_name)s_pkey",
+}
+
+# US dollars, cents
+Money = Numeric(12, 2)
+LINE_ACTIONS = ("replace", "repair_heavy", "repair_light", "refinish", "allowance", "none")
+SEGMENT_BASES = ("model", "make", "default")
+Hours = Numeric(6, 2)
 
 
 def _now() -> datetime:
@@ -20,7 +51,7 @@ def _now() -> datetime:
 
 
 class Base(DeclarativeBase):
-    pass
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 class Assessment(Base):
@@ -63,3 +94,109 @@ class Photo(Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
 
     assessment: Mapped[Assessment] = relationship(back_populates="photos")
+
+
+class CostEstimate(Base):
+    """The repair cost of one assessment, in US dollars.
+
+    Amounts are copied from the catalogue when the estimate is made, so
+    changing a price later never changes an existing estimate.
+    """
+
+    __tablename__ = "cost_estimates"
+    __table_args__ = (
+        CheckConstraint(
+            "segment_basis IN (" + ", ".join(f"'{b}'" for b in SEGMENT_BASES) + ")",
+            name="segment_basis",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    assessment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("assessments.id", ondelete="CASCADE"), unique=True
+    )
+    segment: Mapped[str] = mapped_column(String(16))
+    # How the segment was found: "model", "make" or "default"
+    segment_basis: Mapped[str] = mapped_column(String(16))
+    low_usd: Mapped[Decimal] = mapped_column(Money)
+    expected_usd: Mapped[Decimal] = mapped_column(Money)
+    high_usd: Mapped[Decimal] = mapped_column(Money)
+    retail_value_usd: Mapped[Decimal | None] = mapped_column(Money)
+    # Expected cost over the retail value
+    repair_ratio: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    # NBU rate the UAH amounts are shown at
+    uah_per_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    rate_date: Mapped[date | None] = mapped_column(Date)
+    # Day whose catalogue prices were used
+    priced_on: Mapped[date] = mapped_column(Date)
+    warnings: Mapped[list] = mapped_column(JSONType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    lines: Mapped[list["CostLine"]] = relationship(
+        back_populates="estimate",
+        order_by="CostLine.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class CostLine(Base):
+    """One priced repair: a damaged part, or an allowance for unseen damage."""
+
+    __tablename__ = "cost_lines"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN (" + ", ".join(f"'{a}'" for a in LINE_ACTIONS) + ")", name="action"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    estimate_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cost_estimates.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    # "rear left door"; None for an allowance or damage on no detected part
+    part: Mapped[str | None] = mapped_column(String(64))
+    part_kind: Mapped[str | None] = mapped_column(String(32))
+    # Damage types that led to the action
+    damage: Mapped[list] = mapped_column(JSONType, default=list)
+    # replace, repair_heavy, repair_light, refinish, allowance or none
+    action: Mapped[str] = mapped_column(String(16))
+    parts_low_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    parts_high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    labour_hours_low: Mapped[Decimal] = mapped_column(Hours, default=0)
+    labour_hours_high: Mapped[Decimal] = mapped_column(Hours, default=0)
+    labour_low_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    labour_high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    paint_low_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    paint_high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    # Parts, labour and paint added up, or a single amount for an allowance and
+    # for what low-confidence damage would add to a part's repair
+    low_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
+    # Not seen in the photos: an allowance from the lot details
+    assumed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Low-confidence damage, or a part that may be the same as another line:
+    # counts towards the high total only
+    uncertain: Mapped[bool] = mapped_column(Boolean, default=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    # What could not be priced, e.g. a missing labour time
+    notes: Mapped[list] = mapped_column(JSONType, default=list)
+    # Codes of the price sources behind the amounts
+    sources: Mapped[list] = mapped_column(JSONType, default=list)
+    # Code of the vehicle scope whose rows priced the line
+    scope: Mapped[str | None] = mapped_column(String(64))
+    # Versions of the part the price spans ("halogen", "matrix LED")
+    variants: Mapped[list] = mapped_column(JSONType, default=list)
+    lead_time_days: Mapped[int | None] = mapped_column(Integer)
+    rule_id: Mapped[int | None] = mapped_column(
+        ForeignKey("damage_rules.id", ondelete="SET NULL"), index=True
+    )
+    allowance_id: Mapped[int | None] = mapped_column(
+        ForeignKey("hidden_allowances.id", ondelete="SET NULL"), index=True
+    )
+
+    estimate: Mapped[CostEstimate] = relationship(back_populates="lines")
+
+
+# Registers the catalogue tables on the same metadata, which cost_lines refers to
+from src.db import catalogue  # noqa: E402, F401

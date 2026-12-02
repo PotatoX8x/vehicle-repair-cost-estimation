@@ -508,6 +508,98 @@
   gap: 20px;
 }
 
+.cost-panel {
+  margin-top: 20px;
+}
+
+.cost-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-bottom: 14px;
+}
+
+.cost-expected {
+  font-size: 1.7rem;
+  font-weight: 600;
+}
+
+.cost-uah {
+  font-size: 1.1rem;
+}
+
+.cost-warnings {
+  margin: 0 0 14px;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid rgba(224, 168, 58, 0.4);
+  border-radius: 6px;
+  color: var(--warn);
+  font-size: 0.88rem;
+}
+
+.cost-scroll {
+  overflow-x: auto;
+}
+
+.cost-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.cost-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cost-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.cost-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cost-table tr.is-uncertain td {
+  opacity: 0.7;
+}
+
+.cost-detail {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.cost-detail.is-note {
+  color: var(--warn);
+}
+
+.cost-flag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: rgba(224, 168, 58, 0.18);
+  color: var(--warn);
+  font-size: 0.72rem;
+}
+
+.cost-foot {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
 .stub-note {
   padding: 10px 12px;
   border: 1px dashed var(--border);

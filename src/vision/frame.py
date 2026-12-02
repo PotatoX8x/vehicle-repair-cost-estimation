@@ -77,3 +77,13 @@ class Frame:
         if area == 0:
             return True
         return (own & self.mask).sum() / area >= MIN_INSIDE
+
+    def at_edge(self, box, margin: float = 2.0) -> bool:
+        """Whether a box (in window pixels) touches the window's border.
+
+        The window holds the whole subject with room around it, so a part
+        touching its border runs out of the photo and is only partly seen.
+        """
+        height, width = self.image.shape[:2]
+        x1, y1, x2, y2 = box
+        return x1 <= margin or y1 <= margin or x2 >= width - margin or y2 >= height - margin

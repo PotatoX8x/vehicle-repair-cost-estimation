@@ -11,19 +11,27 @@ api:
     create: ${RATE_LIMIT_CREATE:-10/minute}
 
 database:
-  url: ${DATABASE_URL:-postgresql+psycopg://vrce:vrce@localhost:5432/vrce}
+  url: ${DATABASE_URL:-postgresql+psycopg://vrce:vrce@127.0.0.1:5432/vrce}
 
 # SeaweedFS S3 gateway. Credentials are ignored while the gateway runs without
 # an identity config, but boto3 still needs some values to sign requests
 storage:
-  endpoint_url: ${S3_ENDPOINT_URL:-http://localhost:8333}
+  endpoint_url: ${S3_ENDPOINT_URL:-http://127.0.0.1:8333}
   bucket: ${S3_BUCKET:-vrce}
   access_key: ${S3_ACCESS_KEY:-local}
   secret_key: ${S3_SECRET_KEY:-local}
   region: us-east-1
 
 queue:
-  broker_url: ${REDIS_URL:-redis://localhost:6379/0}
+  broker_url: ${REDIS_URL:-redis://127.0.0.1:6379/0}
+
+# Repair cost, from the catalogue in the database (python -m src.cost seed).
+# Amounts are US dollars, shown in hryvnias at the NBU rate
+cost:
+  # For makes the catalogue does not list
+  default_segment: mid
+  # Damage detected with less confidence counts towards the high total only
+  min_confidence: 0.5
 
 vision:
   # Subject vehicle: an off-the-shelf COCO model finds every vehicle, the large

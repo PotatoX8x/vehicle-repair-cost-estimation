@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# FastAPI + static UI. No ML libraries: only the "api" dependency group
+# FastAPI + static UI, and the migrate service. No ML libraries: only the
+# "api" dependency group
 
 FROM python:3.12-slim
 
@@ -19,6 +20,8 @@ RUN pip install pip==26.3 && pip install --group api
 COPY settings.yaml ./
 COPY src ./src
 COPY web ./web
+# Cost catalogue seed for the migrate service
+COPY costs ./costs
 
 USER appuser
 EXPOSE 8000

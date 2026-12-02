@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from src.container import AppServices
-from src.db.session import init_db, make_engine, make_session_factory
+from src.db.session import create_tables, make_engine, make_session_factory
 from src.storage.file_store import InMemoryFileStore
 
 TEST_CONFIG = {
@@ -40,7 +40,7 @@ class RecordingQueue:
 
 def make_services(queue: RecordingQueue | None = None) -> AppServices:
     engine = make_engine("sqlite:///:memory:")
-    init_db(engine)
+    create_tables(engine)
     return AppServices(
         config={key: dict(value) for key, value in TEST_CONFIG.items()},
         engine=engine,

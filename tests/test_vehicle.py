@@ -153,3 +153,15 @@ def test_without_a_finder_the_parts_stage_analyses_the_whole_photo():
 
     assert parts[0]["vehicle"] is None
     assert segmenter.shapes == [(40, 60)]
+
+
+def test_a_box_touching_the_frame_border_runs_out_of_the_photo():
+    import numpy as np
+
+    from src.vision.frame import Frame
+
+    frame = Frame(np.zeros((100, 200, 3), np.uint8))
+
+    assert frame.at_edge((0, 10, 50, 50))
+    assert frame.at_edge((150, 10, 200, 50))
+    assert not frame.at_edge((10, 10, 190, 90))

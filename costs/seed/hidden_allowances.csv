@@ -1,0 +1,13 @@
+code,condition,value,scope,min_usd,max_usd,description,source,valid_from
+airbags,airbags_deployed,true,economy,600.00,1200.00,"Deployed airbags: new airbags, control module and seat belt pretensioners",placeholder,2026-11-25
+airbags,airbags_deployed,true,mid,900.00,1800.00,"Deployed airbags: new airbags, control module and seat belt pretensioners",placeholder,2026-11-25
+airbags,airbags_deployed,true,premium,1500.00,3500.00,"Deployed airbags: new airbags, control module and seat belt pretensioners",placeholder,2026-11-25
+airbags,airbags_deployed,true,luxury,2500.00,6000.00,"Deployed airbags: new airbags, control module and seat belt pretensioners",placeholder,2026-11-25
+frame,damage,frame,,1500.00,5000.00,Frame straightening on a jig,placeholder,2026-11-25
+front_structure,damage,front_end,,300.00,1500.00,"Radiator, condenser and supports behind the front bumper, often hit in front impacts",placeholder,2026-11-25
+rear_structure,damage,rear_end,,200.00,1000.00,Rear panel and boot floor behind the rear bumper,placeholder,2026-11-25
+rollover,damage,rollover,,3000.00,10000.00,"Pillars, roof structure and glass after a rollover",placeholder,2026-11-25
+flood,damage,water_flood,,1000.00,5000.00,"Electrics, interior and corrosion after flooding",placeholder,2026-11-25
+fire,damage,fire,,2000.00,8000.00,"Wiring, plastics and interior after a fire",placeholder,2026-11-25
+not_running,run_and_drive,false,,300.00,2500.00,Unknown mechanical faults: the car did not start or drive at the auction,placeholder,2026-11-25
+no_keys,keys_present,false,,150.00,500.00,New key and immobiliser programming,placeholder,2026-11-25

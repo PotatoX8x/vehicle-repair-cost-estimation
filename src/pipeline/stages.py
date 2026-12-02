@@ -7,11 +7,18 @@ showing made-up numbers.
 """
 
 import logging
+from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import cv2
 import numpy as np
+from sqlalchemy.orm import Session, sessionmaker
 
+from src.cost.catalogue import load_catalogue
+from src.cost.engine import estimate
+from src.cost.rates import fetch_nbu_rate, usd_rate
+from src.cost.records import save_estimate
 from src.domain.lot import vin_check_digit_ok
 from src.pipeline.context import LoadedPhoto, PipelineContext
 from src.storage.file_store import FileStore
@@ -127,7 +134,7 @@ class DamageStage:
     """Damage segmentation on every photo, each damage placed on a part.
 
     Without a damage model (no ``vision.damage`` in the settings) the stage
-    reports itself as a stub, as before the model existed.
+    reports itself as a stub.
     """
 
     name = "damage"
@@ -143,13 +150,15 @@ class DamageStage:
                 "damaged_parts": [],
             }
 
-        parts = {entry["photo_id"]: entry["detections"]
-                 for entry in ctx.results.get("parts", [])}
+        parts = {entry["photo_id"]: entry for entry in ctx.results.get("parts", [])}
         photos = []
         for photo in ctx.photos:
             loaded = ctx.images[photo.id]
             frame = loaded.frame or Frame.whole(loaded.image, loaded.scale)
-            analysis = self._analyzer.analyze(frame, parts.get(str(photo.id), []))
+            seen = parts.get(str(photo.id), {})
+            analysis = self._analyzer.analyze(
+                frame, seen.get("detections", []), seen.get("orientation")
+            )
             photos.append({"photo_id": str(photo.id), **analysis})
             logger.info("Assessment %s photo %s: %d damage(s)",
                         ctx.assessment_id, photo.id, len(analysis["detections"]))
@@ -157,20 +166,67 @@ class DamageStage:
 
 
 class CostStage:
-    """Repair cost range from damaged parts and the price catalogue."""
+    """Repair cost range from the damaged parts and the cost catalogue.
+
+    The estimate is stored as rows (``cost_estimates``, ``cost_lines``) and
+    returned for the UI, with the NBU dollar rate to show it in hryvnias.
+
+    Parameters
+    ----------
+    sessions : sessionmaker
+        Database sessions; the catalogue and the estimate live in the database.
+    default_segment : str
+        Segment for makes the catalogue does not list.
+    min_confidence : float
+        Damage detected with less confidence counts towards the high total only.
+    fetch_rate : callable
+        Gets the dollar rate for a day when none is stored.
+    today : callable
+        The day whose prices and rate are used.
+    """
 
     name = "cost"
 
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        default_segment: str = "mid",
+        min_confidence: float = 0.5,
+        fetch_rate: Callable[[date], Any] = fetch_nbu_rate,
+        today: Callable[[], date] = date.today,
+    ) -> None:
+        self._sessions = sessions
+        self._default_segment = default_segment
+        self._min_confidence = min_confidence
+        self._fetch_rate = fetch_rate
+        self._today = today
+
     def run(self, ctx: PipelineContext) -> dict[str, Any]:
-        return {
-            "stub": True,
-            "note": "The cost engine is not implemented yet.",
-            "currency": "USD",
-            "low": None,
-            "expected": None,
-            "high": None,
-            "lines": [],
-        }
+        damaged_parts = (ctx.results.get("damage") or {}).get("damaged_parts", [])
+        day = self._today()
+        with self._sessions() as session:
+            result = estimate(
+                damaged_parts,
+                ctx.lot,
+                load_catalogue(session, day),
+                default_segment=self._default_segment,
+                min_confidence=self._min_confidence,
+            )
+            rate = usd_rate(session, day, self._fetch_rate)
+            save_estimate(session, ctx.assessment_id, result, rate)
+            session.commit()
+            output = result.to_dict()
+            output["uah_per_usd"] = None if rate is None else float(rate.uah_per_usd)
+            output["rate_date"] = None if rate is None else rate.rate_date.isoformat()
+        logger.info(
+            "Assessment %s: repair cost %s to %s USD (%s, %d lines)",
+            ctx.assessment_id,
+            output["low_usd"],
+            output["high_usd"],
+            output["segment"],
+            len(output["lines"]),
+        )
+        return output
 
 
 class AdviceStage:

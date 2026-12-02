@@ -68,7 +68,8 @@ class PartAnalyzer:
         -------
         dict
             ``detections`` (label, kind, confidence, polygon, box, name, side,
-            end, conflict) and ``orientation`` (azimuth, elevation, confidence,
+            end, conflict, and ``cut`` when the part runs out of the photo) and
+            ``orientation`` (azimuth, elevation, confidence,
             the visible sides and ends, and an ``arrow`` from the car's centre
             towards its nose for drawing), ``None`` when not known.
         """
@@ -87,6 +88,7 @@ class PartAnalyzer:
                     kind=d.kind or d.label,
                     side=d.side,
                     end=d.end or KIND_END.get(d.kind or d.label),
+                    size=(d.box[2] - d.box[0], d.box[3] - d.box[1]),
                 )
                 for d in found
             ]
@@ -109,6 +111,7 @@ class PartAnalyzer:
                     else detection.end or KIND_END.get(kind),
                     # Only parts named by side or end can contradict the view
                     "conflict": conflict and kind in PLACED_BY,
+                    "cut": frame.at_edge(detection.box),
                 }
             )
 

@@ -357,8 +357,8 @@ function drawResult(state) {
     drawViewer(state),
     h('div', { class: 'cards' },
       damageCard(data, busy),
-      stageCard('Repair cost', data, 'cost', busy),
       stageCard('Recommendation', data, 'advice', busy)),
+    costCard(data, busy),
     drawFacts(data.lot),
   ].filter(Boolean));
 }
@@ -628,11 +628,98 @@ function damageCard(data, busy) {
     : h('ul', { class: 'damage-list' }, parts.map((entry) => h('li', {},
       h('div', { class: 'damage-part' },
         entry.part ? capitalise(entry.part) : 'Not on a detected part',
-        h('span', { class: 'muted' }, entry.photos === 1 ? ' · 1 photo' : ` · ${entry.photos} photos`)),
+        h('span', { class: 'muted' }, entry.photos === 1 ? ' · 1 photo' : ` · ${entry.photos} photos`),
+        entry.ambiguous ? h('span', { class: 'cost-flag', title: 'May be the same part as another entry, or one more of its kind' }, 'unsure') : null,
+        !entry.ambiguous && entry.alike ? h('span', { class: 'cost-flag', title: 'Other photos may show the same part again; the estimate counts only as many as one photo shows' }, 'maybe repeated') : null),
       h('div', { class: 'damage-types' }, entry.damage.map((d) => h('span', { class: 'damage-tag' },
         h('span', { class: 'swatch is-damage', style: `background:${damageColor(d.type)}` }),
         `${d.type} ${Math.round(d.confidence * 100)}%`))))));
   return h('section', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Damage'), body);
+}
+
+const ACTIONS = {
+  replace: 'Replace',
+  repair_heavy: 'Heavy repair',
+  repair_light: 'Light repair',
+  refinish: 'Refinish',
+  allowance: 'Allowance',
+  none: 'Not priced',
+};
+const SEGMENT_BASIS = { model: 'from the model', make: 'from the make', default: 'make not listed' };
+
+function usd(value) {
+  return `$${Math.round(value).toLocaleString('en-US')}`;
+}
+
+function uah(value, rate) {
+  return `${Math.round(value * rate).toLocaleString('uk-UA')} ₴`;
+}
+
+function span(low, high, format = usd) {
+  return low === high ? format(low) : `${format(low)}–${format(high)}`;
+}
+
+function costLine(line) {
+  const [hoursLow, hoursHigh] = line.labour_hours;
+  const detail = [
+    line.parts_usd[1] ? `Parts ${span(...line.parts_usd)}` : null,
+    hoursHigh ? `Labour ${span(hoursLow, hoursHigh, (v) => `${v} h`)} ${span(...line.labour_usd)}` : null,
+    line.paint_usd[1] ? `Paint ${span(...line.paint_usd)}` : null,
+  ].filter(Boolean).join(' · ');
+  const where = [
+    line.scope ? `Priced for ${line.scope.name}` : null,
+    line.lead_time_days ? `parts in about ${line.lead_time_days} days` : null,
+  ].filter(Boolean).join(' · ');
+  const name = line.part ? capitalise(line.part) : line.assumed ? 'Not in the photos' : 'Not on a detected part';
+  return h('tr', { class: line.uncertain ? 'is-uncertain' : null },
+    h('td', {},
+      h('div', {}, name,
+        line.assumed ? h('span', { class: 'cost-flag', title: 'Implied by the lot details' }, 'assumed') : null,
+        line.uncertain ? h('span', { class: 'cost-flag', title: 'Low-confidence damage, or a part that may be the same as another line or one more of its kind: counts towards the high total only' }, 'unsure') : null),
+      h('div', { class: 'cost-detail' }, line.reason),
+      detail ? h('div', { class: 'cost-detail' }, detail) : null,
+      where ? h('div', { class: 'cost-detail' }, where) : null,
+      line.notes.length ? h('div', { class: 'cost-detail is-note' }, line.notes.join('; ')) : null),
+    h('td', {}, ACTIONS[line.action] ?? line.action),
+    h('td', { class: 'num' }, line.high_usd ? span(line.low_usd, line.high_usd) : '—'));
+}
+
+function costCard(data, busy) {
+  const result = data.results.cost;
+  if (!result || result.stub) return stageCard('Repair cost', data, 'cost', busy);
+
+  const rate = result.uah_per_usd;
+  const total = h('div', { class: 'cost-total' },
+    h('div', { class: 'cost-expected' }, usd(result.expected_usd)),
+    rate ? h('div', { class: 'cost-uah' }, uah(result.expected_usd, rate)) : null,
+    h('div', { class: 'muted' }, `range ${span(result.low_usd, result.high_usd)}`
+      + (rate ? ` (${span(result.low_usd, result.high_usd, (v) => uah(v, rate))})` : '')),
+    result.repair_ratio !== null
+      ? h('div', { class: 'muted' }, `${Math.round(result.repair_ratio * 100)}% of the retail value`)
+      : null,
+    result.lead_time_days
+      ? h('div', { class: 'muted' }, `parts in up to ${result.lead_time_days} days`)
+      : null);
+
+  const lines = result.lines.length === 0
+    ? h('p', { class: 'muted' }, 'Nothing to price.')
+    : h('div', { class: 'cost-scroll' }, h('table', { class: 'cost-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Part'), h('th', {}, 'Work'), h('th', { class: 'num' }, 'Cost'))),
+      h('tbody', {}, result.lines.map(costLine))));
+
+  const basis = SEGMENT_BASIS[result.segment_basis] ?? result.segment_basis;
+  const foot = [
+    `Priced as ${result.segment} (${basis}), prices valid on ${result.priced_on}.`,
+    rate ? `NBU rate ${rate.toFixed(2)} ₴/$ on ${result.rate_date}.` : 'No exchange rate: dollars only.',
+    result.sources.length ? `Sources: ${result.sources.map((s) => s.title).join('; ')}.` : null,
+  ].filter(Boolean).join(' ');
+
+  return h('section', { class: 'panel cost-panel' },
+    h('h2', { class: 'panel-title' }, 'Repair cost'),
+    total,
+    result.warnings.length ? h('ul', { class: 'cost-warnings' }, result.warnings.map((w) => h('li', {}, w))) : null,
+    lines,
+    h('p', { class: 'cost-foot' }, foot));
 }
 
 function capitalise(text) {

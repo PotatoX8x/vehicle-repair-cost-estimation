@@ -54,6 +54,26 @@ services:
       - "127.0.0.1:9333:9333"
     restart: unless-stopped
 
+  # Brings the schema up to date and makes the catalogue equal costs/seed (rows
+  # the files drop are deleted), then exits; the API and the worker wait for it
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: vrce-api
+    command:
+      - sh
+      - -c
+      - alembic -c pyproject.toml upgrade head && python -m src.cost seed --prune
+    environment: *app-env
+    volumes:
+      - ./src:/app/src:ro
+      - ./costs:/app/costs:ro
+      - ./settings.yaml:/app/settings.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -75,8 +95,8 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       seaweedfs:
@@ -94,8 +114,8 @@ services:
       - ./settings.yaml:/app/settings.yaml:ro
       - ./models:/app/models:ro
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       seaweedfs:

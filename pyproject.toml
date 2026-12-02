@@ -19,6 +19,7 @@ api = [
     "rich==15.0.0",
     "slowapi==0.1.10",
     "SQLAlchemy==2.1.9",
+    "alembic==1.20.1",
     "psycopg[binary]==3.3.9",
     "celery==5.7.0",
     "redis==8.1.0",
@@ -48,6 +49,12 @@ notebooks = [
     "matplotlib==3.11.2",
     "jupyter==1.1.1",
 ]
+
+# Migrations: alembic upgrade head (Compose runs it in the migrate service)
+[tool.alembic]
+script_location = "%(here)s/src/db/migrations"
+file_template = "%%(rev)s_%%(slug)s"
+prepend_sys_path = ["."]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -73,9 +73,42 @@ def test_from_a_quarter_view_the_whole_near_flank_shows():
 
 def test_from_a_quarter_view_both_lamps_of_the_near_end_show():
     # Front-left view: the front face is the band at the image left (the nose's
-    # end), and across it the car's left is on the image right
-    assert place((15, 50), CAR, facing(30), "Headlight")[:2] == ("left", "front")
-    assert place((3, 50), CAR, facing(30), "Headlight")[:2] == ("right", "front")
+    # end), about 40% of the car at 30 degrees, and across it the car's left is
+    # on the image right
+    assert place((35, 50), CAR, facing(30), "Headlight")[:2] == ("left", "front")
+    assert place((5, 50), CAR, facing(30), "Headlight")[:2] == ("right", "front")
+
+
+def lamps(*boxes):
+    return [Part(((x1 + x2) / 2, (y1 + y2) / 2), "Headlight", size=(x2 - x1, y2 - y1))
+            for x1, y1, x2, y2 in boxes]
+
+
+def sides(placed):
+    return [side for side, _, _ in placed]
+
+
+@pytest.mark.parametrize("azimuth", [30, 50, 65])
+def test_two_lamps_far_apart_are_one_on_each_side(azimuth):
+    # From the front left the car's left lies right in the photo
+    placed = place_parts(lamps((2, 45, 8, 55), (14, 45, 20, 55)), CAR, facing(azimuth))
+
+    assert sides(placed) == ["right", "left"]
+
+
+def test_two_units_of_one_lamp_from_well_off_the_end_are_the_near_lamp():
+    placed = place_parts(lamps((2, 45, 8, 55), (8, 45, 14, 55)), CAR, facing(65))
+
+    assert sides(placed) == ["left", "left"]
+
+
+def test_a_lone_lamp_from_well_off_the_end_is_the_near_one():
+    assert sides(place_parts(lamps((2, 45, 8, 55)), CAR, facing(65))) == ["left"]
+    assert sides(place_parts(lamps((2, 45, 8, 55)), CAR, facing(-65))) == ["right"]
+
+
+def test_without_a_silhouette_a_lamp_side_stays_open():
+    assert sides(place_parts(lamps((2, 45, 8, 55)), None, facing(65))) == [None]
 
 
 def test_from_the_front_a_wheel_side_follows_the_position():
@@ -289,3 +322,17 @@ def test_missing_weights_say_how_to_get_them(tmp_path):
     pytest.importorskip("transformers")
     with pytest.raises(FileNotFoundError, match="orientation download"):
         OrientationModel(tmp_path, "base")
+
+
+def test_three_touching_lamp_boxes_from_well_off_the_end_are_the_near_lamp():
+    # Two lamps joined by a light bar, or one lamp of three units: the boxes
+    # cannot tell, so none of them is taken for the far lamp
+    placed = place_parts(lamps((2, 45, 8, 55), (8, 48, 14, 52), (14, 45, 20, 55)), CAR, facing(65))
+
+    assert sides(placed) == ["left", "left", "left"]
+
+
+def test_a_box_holding_two_units_opens_no_gap_between_them():
+    placed = place_parts(lamps((2, 45, 14, 55), (2, 45, 7, 55), (9, 45, 14, 55)), CAR, facing(65))
+
+    assert sides(placed) == ["left", "left", "left"]

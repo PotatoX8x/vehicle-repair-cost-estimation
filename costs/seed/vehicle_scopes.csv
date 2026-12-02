@@ -1,0 +1,9 @@
+code,name,segment,make,model,year_from,year_to,trim,import_markup
+economy,Economy vehicles,economy,,,,,,
+mid,Mid-range vehicles,mid,,,,,,
+premium,Premium vehicles,premium,,,,,,
+luxury,Luxury vehicles,luxury,,,,,,
+tesla-model-3,Tesla Model 3 2017-2023,,tesla,model 3,2017,2023,,
+mercedes-a-class,Mercedes-Benz A-Class 2018-2025,,mercedes-benz|mercedes,a class|a|a180|a200|a220|a250|a35|a45,2018,2025,,
+mercedes-a-class-amg-line,Mercedes-Benz A-Class AMG Line 2018-2025,,mercedes-benz|mercedes,a class|a|a180|a200|a220|a250|a35|a45,2018,2025,amg line,
+dodge-charger,Dodge Charger (US market),,dodge,charger,,,,0.30

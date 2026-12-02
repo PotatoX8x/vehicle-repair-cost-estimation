@@ -1,0 +1,18 @@
+code,paintable
+Bumper,true
+Hood,true
+Roof,true
+Trunk,true
+Grille,false
+Windscreen,false
+Rear glass,false
+Window,false
+Headlight,false
+Rear light,false
+Mirror,true
+Door,true
+Fender,true
+Quarter panel,true
+Rocker panel,true
+Wheel,false
+License plate,false

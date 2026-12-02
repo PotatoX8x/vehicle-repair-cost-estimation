@@ -27,6 +27,14 @@ from src.vision.frame import Frame
 # (or both ends) of the car are in view and a part's position decides
 BOTH_VISIBLE = 15.0
 
+# Lamps of one end with a gap across the car wider than this share of the
+# narrower one are on two sides; closer, they are units of one lamp
+LAMPS_APART = 0.5
+
+# More than this many degrees off a straight front or rear view, a lone lamp of
+# the near end is the near one: the far one is behind the corner
+LONE_LAMP_NEAR = 45.0
+
 # Which of side and end each part kind is named by. Kinds not listed are unique
 # parts (hood, windscreen, ...) named by their label alone
 PLACED_BY: dict[str, tuple[str, ...]] = {
@@ -168,15 +176,18 @@ def _side_by_position(centre, silhouette, nose, left, near_end, on_end_face):
 
     The reference is the middle of the face the part is on: for a lamp, the band
     of the silhouette nearest the camera-facing end, not the whole car, whose
-    visible flank pulls its centre sideways.
+    visible flank pulls its centre sideways. In a steep view the band takes in
+    part of the flank as well, so :func:`place_parts` first settles lamps
+    among themselves, leaving the band to decide only what that cannot.
     """
     across = _unit(left)
     if across is None:
         return None
     points = silhouette.points
     along = _unit(nose)
-    # Nearly head-on (nose shorter than 0.3, within ~17° of the front or rear)
-    # the end face is most of the silhouette, so all of it is the reference
+    # Nearly head-on (nose shorter than 0.3, within ~17° of the front or rear at
+    # eye level) the end face is most of the silhouette, so all of it is the
+    # reference
     if on_end_face and along is not None and np.linalg.norm(nose) > 0.3:
         position = points @ along
         if near_end == "front":
@@ -275,6 +286,8 @@ class Part:
     kind: str
     side: str | None = None
     end: str | None = None
+    # Width and height of its box, for telling two lamps from two units of one
+    size: tuple[float, float] | None = None
 
 
 def place_parts(
@@ -291,9 +304,11 @@ def place_parts(
     * parts whose labels say front or rear (bumpers, lights, glass, labelled
       doors): a lone part is compared with the midpoint between them.
 
-    Only without either does the silhouette's midpoint decide.
+    Only without either does the silhouette's midpoint decide. Left or right
+    across an end face is settled among the photo's lamps the same way (see
+    :func:`_settle_lamps`), where a silhouette lets a position decide.
     """
-    nose, _ = image_axes(orientation.azimuth, orientation.elevation)
+    nose, left = image_axes(orientation.azimuth, orientation.elevation)
     along = _unit(nose)
     results = []
     for part in parts:
@@ -304,6 +319,8 @@ def place_parts(
         if open_end and FACE.get(part.kind) == "flank":
             end = None  # settled below, among the photo's parts
         results.append([side, end, conflict])
+    if silhouette is not None:
+        _settle_lamps(parts, results, orientation, left)
     if along is None:
         return [tuple(r) for r in results]
 
@@ -334,6 +351,64 @@ def place_parts(
             if reference is not None:
                 results[index][1] = "front" if position(parts[index]) > reference else "rear"
     return [tuple(r) for r in results]
+
+
+def _settle_lamps(
+    parts: list[Part], results: list[list], orientation: Orientation, left: np.ndarray
+) -> None:
+    """Left or right of lamps whose side only their position across an end face tells.
+
+    The silhouette's band at the near end takes in part of the flank in a
+    steep view, so the lamps are compared with each other first: where a gap
+    across the car separates them, those on either side of it are the left
+    and the right lamps. Seen well off the end without such a gap, the lamps
+    are the near one, the far one being behind the corner. That takes two
+    lamps joined by a light bar for one lamp of three units too, which the
+    boxes cannot tell apart; the damage summary then counts the far one as
+    unsure, so no lamp is priced twice. Only otherwise does the band decide,
+    as it does for a lamp without a box size.
+    """
+    across = _unit(left)
+    if across is None:
+        return
+    a = np.radians(orientation.azimuth)
+    near_side = "left" if np.sin(a) > 0 else "right"
+    steep = abs(np.cos(a)) < np.cos(np.radians(LONE_LAMP_NEAR))
+    lamps: dict[str, list[int]] = {}
+    for index, part in enumerate(parts):
+        by_position = (
+            FACE.get(part.kind) == "end"
+            and "side" in PLACED_BY.get(part.kind, ())
+            and part.side is None
+            and place(part.centre, None, orientation, part.kind)[0] is None
+        )
+        if by_position:
+            lamps.setdefault(part.kind, []).append(index)
+    for members in lamps.values():
+        if any(parts[i].size is None for i in members):
+            continue
+        spans = []
+        for i in members:
+            middle = float(np.asarray(parts[i].centre, dtype=float) @ across)
+            w, h = parts[i].size
+            half = (abs(w * across[0]) + abs(h * across[1])) / 2
+            spans.append((middle - half, middle + half, i))
+        spans.sort()
+        # A gap is measured from the furthest any earlier lamp reaches, so a box
+        # holding two units does not open a gap between them
+        split, widest_gap, reach = None, 0.0, spans[0][1]
+        for (low_a, high_a, _), (low_b, high_b, _) in zip(spans, spans[1:]):
+            gap = low_b - reach
+            narrower = min(high_a - low_a, high_b - low_b)
+            if gap > max(1.0, LAMPS_APART * narrower) and gap > widest_gap:
+                widest_gap, split = gap, (reach + low_b) / 2
+            reach = max(reach, high_b)
+        if split is not None:
+            for low, high, i in spans:
+                results[i][0] = "left" if (low + high) / 2 > split else "right"
+        elif steep:
+            for _, _, i in spans:
+                results[i][0] = near_side
 
 
 def part_name(kind: str, side: str | None, end: str | None) -> str | None:

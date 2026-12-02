@@ -1,10 +1,11 @@
 import uuid
+from decimal import Decimal
 
 import numpy as np
 import pytest
 
 from src.db.models import Assessment, Photo
-from src.db.session import init_db, make_engine, make_session_factory
+from src.db.session import create_tables, make_engine, make_session_factory
 from src.domain.status import initial_stages
 from src.pipeline.runner import PipelineRunner
 from src.pipeline.stages import (
@@ -42,7 +43,7 @@ class FakeSegmenter:
 @pytest.fixture
 def setup():
     engine = make_engine("sqlite:///:memory:")
-    init_db(engine)
+    create_tables(engine)
     sessions = make_session_factory(engine)
     store = InMemoryFileStore()
     return sessions, store
@@ -78,7 +79,7 @@ def runner(sessions, store, segmenter=None, **overrides):
         "vehicle": VehicleStage(),
         "parts": PartsStage(PartAnalyzer(segmenter or FakeSegmenter())),
         "damage": DamageStage(),
-        "cost": CostStage(),
+        "cost": CostStage(sessions, fetch_rate=lambda day: Decimal("41.5")),
         "advice": AdviceStage(),
     }
     stages.update(overrides)
@@ -102,6 +103,7 @@ def test_successful_run_marks_every_stage_done(setup):
     assert len(assessment.results["photos"]) == 2
     assert assessment.results["vehicle"]["vin_check_digit_ok"] is True
     assert assessment.results["damage"]["stub"] is True
+    assert assessment.results["cost"]["lines"] == []
 
 
 class FakeOrienter:

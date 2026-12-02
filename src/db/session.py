@@ -24,10 +24,10 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def init_db(engine: Engine) -> None:
-    """Create missing tables.
+def create_tables(engine: Engine) -> None:
+    """Create every table straight from the models.
 
-    Enough while the schema is young; switch to Alembic migrations before the
-    first deployment that has data worth keeping.
+    For throwaway databases (the tests' in-memory SQLite); a real database is
+    created and changed by the Alembic migrations.
     """
     Base.metadata.create_all(engine)

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.db.session import init_db, make_engine, make_session_factory
+from src.db.session import make_engine, make_session_factory
 from src.jobs.queue import CeleryJobQueue, JobQueue
 from src.pipeline.runner import PipelineRunner
 from src.storage.file_store import FileStore, S3FileStore
@@ -24,7 +24,6 @@ class AppServices:
     job_queue: JobQueue
 
     def startup(self) -> None:
-        init_db(self.engine)
         self.file_store.ensure_bucket()
 
 
@@ -138,13 +137,13 @@ def build_worker_services(config: dict) -> WorkerServices:
         VehicleStage,
     )
     engine = make_engine(config["database"]["url"])
-    init_db(engine)
     session_factory = make_session_factory(engine)
     file_store = build_file_store(config)
 
     vision = config["vision"]
     damage = vision.get("damage")
     vehicle = vision.get("vehicle")
+    cost = config.get("cost", {})
 
     stages = [
         LoadPhotosStage(file_store),
@@ -154,7 +153,11 @@ def build_worker_services(config: dict) -> WorkerServices:
             build_vehicle_finder(vehicle) if vehicle else None,
         ),
         DamageStage(build_damage_analyzer(damage) if damage else None),
-        CostStage(),
+        CostStage(
+            session_factory,
+            default_segment=cost.get("default_segment", "mid"),
+            min_confidence=float(cost.get("min_confidence", 0.5)),
+        ),
         AdviceStage(),
     ]
     return WorkerServices(
