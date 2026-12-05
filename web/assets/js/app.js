@@ -385,12 +385,14 @@ function drawViewer(state) {
   const setHot = (index, on) => {
     polygons[index]?.classList.toggle('is-hot', on);
     rows[index]?.classList.toggle('is-hot', on);
+    if (on) showRow(rows[index]);
   };
   const damagePolygons = [];
   const damageRows = [];
   const setDamageHot = (index, on) => {
     damagePolygons[index]?.classList.toggle('is-hot', on);
     damageRows[index]?.classList.toggle('is-hot', on);
+    if (on) showRow(damageRows[index]);
   };
 
   if (analysis && state.showParts) {
@@ -485,7 +487,8 @@ function drawViewer(state) {
           onpointerleave: () => setDamageHot(index, false),
         },
         h('span', { class: 'swatch is-damage', style: `background:${damageColor(det.label)}` }),
-        h('span', {}, det.part ? `${det.label} on ${det.part}` : det.label),
+        h('span', { class: 'name', title: det.part ? `${det.label} on ${det.part}` : det.label },
+          det.part ? `${det.label} on ${det.part}` : det.label),
         h('span', { class: 'conf' }, `${Math.round(det.confidence * 100)}%`));
         return damageRows[index];
       })));
@@ -506,7 +509,7 @@ function drawViewer(state) {
           onpointerleave: () => setHot(index, false),
         },
         h('span', { class: 'swatch', style: `background:${reference.part_colors[det.label] || '#fff'}` }),
-        h('span', {}, capitalise(det.name || det.label)),
+        h('span', { class: 'name', title: capitalise(det.name || det.label) }, capitalise(det.name || det.label)),
         det.conflict ? h('span', { class: 'doubt', title: 'The label disagrees with the orientation' }, '?') : null,
         h('span', { class: 'conf' }, `${Math.round(det.confidence * 100)}%`));
         return rows[index];
@@ -523,6 +526,17 @@ function drawViewer(state) {
       h('div', { class: 'viewer-controls' }, toggle('showParts', 'Parts'), toggle('showDamage', 'Damage'), toggle('showVehicle', 'Vehicle'), toggle('showOrientation', 'Orientation')),
       filmstrip),
     h('div', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Parts in this photo'), side));
+}
+
+// Scrolls only the row's own list, never the page
+function showRow(row) {
+  const list = row?.parentElement;
+  if (!list) return;
+  if (row.offsetTop < list.scrollTop) {
+    list.scrollTop = row.offsetTop;
+  } else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
+    list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }
 }
 
 function polygonArea(points) {
