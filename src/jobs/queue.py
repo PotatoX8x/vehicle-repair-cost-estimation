@@ -13,6 +13,10 @@ RUN_ASSESSMENT_TASK = "assessments.run"
 class JobQueue(Protocol):
     def enqueue(self, assessment_id: uuid.UUID) -> None: ...
 
+    def ping(self) -> None:
+        """Raise when the queue cannot be reached."""
+        ...
+
 
 def make_celery(broker_url: str) -> Celery:
     app = Celery("vrce", broker=broker_url)
@@ -35,3 +39,7 @@ class CeleryJobQueue:
 
     def enqueue(self, assessment_id: uuid.UUID) -> None:
         self._celery.send_task(RUN_ASSESSMENT_TASK, args=[str(assessment_id)])
+
+    def ping(self, timeout: float = 3.0) -> None:
+        with self._celery.connection_for_write() as connection:
+            connection.ensure_connection(max_retries=1, interval_start=0, timeout=timeout)

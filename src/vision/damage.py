@@ -293,7 +293,8 @@ def _apart_from_slivers(
 
 
 def _instance(index: int | None, where: dict[str, Any]) -> Any:
-    """The part key of a detection stored without ``instance``: its name or index."""
+    """The part key of a detection without an ``instance`` (damage on no part): its
+    name or index."""
     if index is None or not _missing(where):
         return where["part"]
     return index
@@ -430,7 +431,7 @@ class DamageAnalyzer:
         """
         parts = parts or []
         detections = []
-        for detection in self._segmenter.predict(frame.image).detections:
+        for detection in self._segmenter.predict(frame.image):
             if not frame.keeps(detection.polygon):
                 continue
             polygon = frame.to_stored(detection.polygon)

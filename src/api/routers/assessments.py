@@ -28,7 +28,7 @@ from src.api.schemas import (
     PhotoRead,
     StageRead,
 )
-from src.api.uploads import ImageTooLarge, UnsupportedImage, inspect_image
+from src.api.uploads import ImageTooLarge, UnsupportedImage, UploadLimits, inspect_image
 from src.container import AppServices
 from src.db.models import Assessment, Photo
 from src.domain.lot import LotInput
@@ -95,7 +95,10 @@ def create_assessment(
     request: Request,
     services: _Services,
     session: _Session,
-    photos: Annotated[list[UploadFile], File(description="1 to 30 JPEG, PNG or WebP photos.")],
+    photos: Annotated[
+        list[UploadFile],
+        File(description="JPEG, PNG or WebP photos, within the limits GET /reference gives."),
+    ],
     lot: Annotated[str, Form(description="LotInput as a JSON string.")] = "{}",
 ) -> AssessmentCreated:
     """Store the photos, record the assessment and queue it for the worker.
@@ -103,27 +106,25 @@ def create_assessment(
     Returns as soon as the job is queued; poll ``GET /assessments/{id}`` for
     progress and results.
     """
-    api = services.config.get("api", {})
-    max_photos = int(api.get("max_photos", 30))
-    max_bytes = int(api.get("max_upload_mb", 10)) * 1024 * 1024
-    max_megapixels = float(api.get("max_megapixels", 50))
-
-    if not 1 <= len(photos) <= max_photos:
-        raise HTTPException(status_code=400, detail=f"Upload between 1 and {max_photos} photos.")
+    limits = UploadLimits.from_config(services.config)
+    if not 1 <= len(photos) <= limits.max_photos:
+        raise HTTPException(
+            status_code=400, detail=f"Upload between 1 and {limits.max_photos} photos."
+        )
 
     lot_input = _parse_lot(lot)
 
     uploads = []
     for upload in photos:
         name = (upload.filename or "photo")[:255]
-        data = upload.file.read(max_bytes + 1)
-        if len(data) > max_bytes:
+        data = upload.file.read(limits.max_bytes + 1)
+        if len(data) > limits.max_bytes:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"{name} exceeds the {max_bytes // (1024 * 1024)} MB limit.",
+                detail=f"{name} exceeds the {limits.max_upload_mb} MB limit.",
             )
         try:
-            info = inspect_image(data, max_megapixels)
+            info = inspect_image(data, limits.max_megapixels)
         except ImageTooLarge as exc:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"{name}: {exc}") from exc
         except UnsupportedImage as exc:

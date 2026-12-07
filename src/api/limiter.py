@@ -27,4 +27,7 @@ def limit(name: str):
     return resolve
 
 
-limiter = Limiter(key_func=get_remote_address)
+# Counters live where RATELIMIT_STORAGE_URL points (Redis under Compose, so every
+# API process shares them), in process memory without it, and in memory while
+# that store is down
+limiter = Limiter(key_func=get_remote_address, in_memory_fallback_enabled=True)

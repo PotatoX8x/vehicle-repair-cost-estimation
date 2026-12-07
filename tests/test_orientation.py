@@ -19,7 +19,7 @@ from src.vision.orientation import (
     visible,
 )
 from src.vision.parts import PartAnalyzer
-from src.vision.schemas import Detection, SegmentationResult
+from src.vision.schemas import Detection
 
 
 def facing(azimuth, elevation=0.0):
@@ -218,7 +218,7 @@ class FakeSegmenter:
         self.detections = detections
 
     def predict(self, image):
-        return SegmentationResult(image=image, counts={}, colors={}, detections=self.detections)
+        return self.detections
 
 
 class FakeOrienter:
@@ -234,7 +234,6 @@ def det(label, box, kind=None, side=None, end=None):
     return Detection(
         label,
         0.9,
-        (0, 0, 0),
         [(x1, y1), (x2, y1), (x2, y2), (x1, y2)],
         box,
         kind=kind,

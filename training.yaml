@@ -15,7 +15,8 @@ defaults:
   batch: 8
   imgsz: 640
   device: ${DEVICE:-} # empty = auto (GPU 0 when there is one)
-  workers: 6
+  # Data loader processes; more than 2 runs Windows out of page file while Docker runs
+  workers: ${TRAIN_WORKERS:-2}
   cache: disk
   seed: 0
   deterministic: true
@@ -92,9 +93,11 @@ datasets:
 # 'template'; its own keys win, and nested blocks (train, validate) are merged
 # key by key, so overriding one train argument keeps the others
 templates:
+  # Sided classes do not match the served part classes (vision.parts), so these
+  # promote to their own name and never over the served model
   parts:
     dataset: carparts
-    output: parts
+    output: parts_sided
     train:
       # Class names carry left/right, and a mirrored image would keep the old
       # label (front_left_door drawn on the right), so no horizontal flips

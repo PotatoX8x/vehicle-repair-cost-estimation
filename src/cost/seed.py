@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from src.cost.catalogue import alternatives
 from src.db import catalogue as tables
 from src.domain.lot import DamageZone, OdometerStatus, TitleType
+from src.domain.repair import ACTIONS
 
 Usd = Decimal
 Share = Decimal
@@ -154,7 +155,7 @@ class PartPriceRow(_Range):
 class LabourTimeRow(_Range):
     bounds = ("min_hours", "max_hours")
     part_kind: str
-    operation: Literal[*tables.OPERATIONS]
+    operation: Literal[*ACTIONS]
     scope: str | None = None
     min_hours: Decimal = Field(ge=0, decimal_places=2)
     max_hours: Decimal = Field(ge=0, decimal_places=2)
@@ -186,7 +187,7 @@ class DamageRuleRow(_Row):
     # A rule that runs to the whole part leaves max_share empty
     min_share: Share = Field(default=Decimal(0), ge=0, lt=1, decimal_places=4)
     max_share: Share | None = Field(default=None, gt=0, lt=1, decimal_places=4)
-    action: Literal[*tables.ACTIONS]
+    action: Literal[*ACTIONS]
     note: str | None = None
 
     @model_validator(mode="after")

@@ -1,18 +1,14 @@
 """Storing an estimate as ``cost_estimates`` and ``cost_lines`` rows."""
 
 import uuid
-from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.cost.engine import Estimate
+from src.cost.money import cents
 from src.db.catalogue import ExchangeRate
 from src.db.models import CostEstimate, CostLine
-
-
-def _cents(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def save_estimate(
@@ -36,7 +32,7 @@ def save_estimate(
         segment=estimate.segment,
         segment_basis=estimate.segment_basis,
         low_usd=estimate.low,
-        expected_usd=_cents(estimate.expected),
+        expected_usd=cents(estimate.expected),
         high_usd=estimate.high,
         retail_value_usd=estimate.retail_value_usd,
         repair_ratio=estimate.repair_ratio,
@@ -51,14 +47,14 @@ def save_estimate(
                 part_kind=line.part_kind,
                 damage=line.damage,
                 action=line.action,
-                parts_low_usd=_cents(line.parts[0]),
-                parts_high_usd=_cents(line.parts[1]),
+                parts_low_usd=cents(line.parts[0]),
+                parts_high_usd=cents(line.parts[1]),
                 labour_hours_low=line.labour_hours[0],
                 labour_hours_high=line.labour_hours[1],
-                labour_low_usd=_cents(line.labour[0]),
-                labour_high_usd=_cents(line.labour[1]),
-                paint_low_usd=_cents(line.paint[0]),
-                paint_high_usd=_cents(line.paint[1]),
+                labour_low_usd=cents(line.labour[0]),
+                labour_high_usd=cents(line.labour[1]),
+                paint_low_usd=cents(line.paint[0]),
+                paint_high_usd=cents(line.paint[1]),
                 low_usd=line.low,
                 high_usd=line.high,
                 assumed=line.assumed,

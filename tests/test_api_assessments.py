@@ -2,7 +2,7 @@ import json
 import uuid
 
 from src.db.models import Assessment
-from tests.conftest import image_bytes
+from tests.conftest import RecordingQueue, image_bytes, make_services
 
 
 def post(client, files, lot=None):
@@ -146,7 +146,41 @@ def test_reference_lists_choices_and_stages(client):
     assert body["damage_colors"] == {}
 
 
-def test_health_reports_the_database(client):
+def test_reference_gives_the_upload_limits_of_the_settings(client):
+    body = client.get("/api/v1/reference").json()
+
+    assert body["limits"] == {"max_photos": 3, "max_upload_mb": 1, "max_megapixels": 1.0}
+
+
+def test_health_reports_every_dependency(client):
     body = client.get("/api/health").json()
 
-    assert body == {"status": "ok", "version": "9.9.9", "database": "ok"}
+    assert body == {
+        "status": "ok", "version": "9.9.9", "database": "ok", "queue": "ok", "storage": "ok"
+    }
+
+
+def test_health_is_degraded_while_the_queue_is_down():
+    from fastapi.testclient import TestClient
+
+    from src.api.app import create_app
+
+    with TestClient(create_app(make_services(RecordingQueue(fail=True)))) as client:
+        body = client.get("/api/health").json()
+
+    assert (body["status"], body["queue"], body["database"]) == ("degraded", "unavailable", "ok")
+
+
+def test_cross_origin_requests_may_only_read_and_create():
+    from fastapi.testclient import TestClient
+
+    from src.api.app import create_app
+
+    with TestClient(create_app(make_services())) as client:
+        def preflight(method):
+            return client.options("/api/v1/assessments", headers={
+                "Origin": "http://localhost:8000", "Access-Control-Request-Method": method,
+            })
+
+        assert preflight("POST").status_code == 200
+        assert preflight("DELETE").status_code == 400

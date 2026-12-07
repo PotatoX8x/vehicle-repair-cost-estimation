@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 class FileStore(Protocol):
     def ensure_bucket(self) -> None: ...
 
+    def ping(self) -> None:
+        """Raise when the store cannot be reached."""
+        ...
+
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
 
     def get(self, key: str) -> bytes:
@@ -44,7 +48,9 @@ class S3FileStore:
             aws_secret_access_key=secret_key,
             region_name=region,
             # SeaweedFS serves buckets as paths, not as subdomains
-            config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 3}),
+            config=Config(
+                s3={"addressing_style": "path"}, retries={"max_attempts": 3}, connect_timeout=5
+            ),
         )
 
     def ensure_bucket(self, wait_seconds: float = 60.0) -> None:
@@ -71,6 +77,9 @@ class S3FileStore:
             logger.info("Waiting for the file store: %s", error)
             time.sleep(2)
 
+    def ping(self) -> None:
+        self._client.head_bucket(Bucket=self.bucket)
+
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self._client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
 
@@ -91,6 +100,9 @@ class InMemoryFileStore:
         self.objects: dict[str, tuple[bytes, str]] = {}
 
     def ensure_bucket(self) -> None:
+        return None
+
+    def ping(self) -> None:
         return None
 
     def put(self, key: str, data: bytes, content_type: str) -> None:

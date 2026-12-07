@@ -21,13 +21,13 @@ from src.storage.file_store import InMemoryFileStore
 from src.vision.frame import Frame
 from src.vision.orientation import Orientation
 from src.vision.parts import PartAnalyzer
-from src.vision.schemas import Detection, SegmentationResult
+from src.vision.schemas import Detection
 from tests.conftest import image_bytes
 
 
 def detection(label, box):
     x1, y1, x2, y2 = box
-    return Detection(label, 0.9, (0, 0, 0), [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], box)
+    return Detection(label, 0.9, [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], box)
 
 
 class FakeSegmenter:
@@ -37,7 +37,7 @@ class FakeSegmenter:
 
     def predict(self, image):
         self.shapes.append(image.shape)
-        return SegmentationResult(image=image, counts={}, colors={}, detections=self.detections)
+        return self.detections
 
 
 @pytest.fixture

@@ -20,7 +20,9 @@ TEST_CONFIG = {
         # High enough that ordinary tests never trip it
         "rate_limit": {"default": "1000/minute", "create": "1000/minute"},
     },
-    "vision": {"parts": {"classes": [{"id": 0, "name": "Bumper", "color": [255, 140, 0]}]}},
+    "vision": {
+        "parts": {"classes": [{"model": "bumper", "name": "Bumper", "color": [255, 140, 0]}]}
+    },
     "logging": {"level": "warning"},
 }
 
@@ -33,9 +35,12 @@ class RecordingQueue:
         self.queued: list[uuid.UUID] = []
 
     def enqueue(self, assessment_id: uuid.UUID) -> None:
+        self.ping()
+        self.queued.append(assessment_id)
+
+    def ping(self) -> None:
         if self.fail:
             raise ConnectionError("broker down")
-        self.queued.append(assessment_id)
 
 
 def make_services(queue: RecordingQueue | None = None) -> AppServices:

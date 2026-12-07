@@ -1,11 +1,11 @@
 """Command line of the training pipeline.
 
     python -m src.training list                         datasets and experiments
-    python -m src.training prepare carparts             fetch and convert one dataset
-    python -m src.training run parts-yolo26s            prepare, train, validate
-    python -m src.training run parts-yolo26s --stages validate promote
-    python -m src.training run parts-yolo26s --epochs 5 --set fraction=0.1   quick smoke run
-    python -m src.training run parts-yolo26s --force train     retrain, keep the dataset
+    python -m src.training prepare carpanels            fetch and convert one dataset
+    python -m src.training run panels-yolo26s           prepare, train, validate
+    python -m src.training run panels-yolo26s --stages validate promote
+    python -m src.training run panels-yolo26s --epochs 5 --set fraction=0.1   quick smoke run
+    python -m src.training run panels-yolo26s --force train     retrain, keep the dataset
     python -m src.training report                       compare validated experiments
 
 Everything else comes from training.yaml.

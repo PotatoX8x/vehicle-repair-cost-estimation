@@ -10,7 +10,7 @@ from src.pipeline.stages import DamageStage, PartsStage
 from src.vision.damage import DamageAnalyzer
 from src.vision.frame import Frame, polygon_mask
 from src.vision.parts import PartAnalyzer
-from src.vision.schemas import Detection, SegmentationResult
+from src.vision.schemas import Detection
 from src.vision.vehicle import MAX_CROP, VehicleFinder, crop_box, prominence
 
 
@@ -19,7 +19,7 @@ def square(x1, y1, x2, y2):
 
 
 def det(label, box, confidence=0.9):
-    return Detection(label, confidence, (0, 0, 0), square(*box), tuple(float(v) for v in box))
+    return Detection(label, confidence, square(*box), tuple(float(v) for v in box))
 
 
 class FakeSegmenter:
@@ -29,7 +29,7 @@ class FakeSegmenter:
 
     def predict(self, image):
         self.shapes.append(image.shape[:2])
-        return SegmentationResult(image=image, counts={}, colors={}, detections=self.detections)
+        return self.detections
 
 
 def test_a_central_vehicle_beats_a_larger_one_in_the_corner():

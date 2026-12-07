@@ -1,7 +1,9 @@
 name: CI
 
+# Pushes to main, and pull requests: a branch with a pull request runs once, not twice
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -36,8 +38,11 @@ jobs:
       - run: ruff check .
       - run: pytest
 
-  api-image:
+  images:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: [api, worker]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f docker/api.Dockerfile -t vrce-api .
+      - run: docker build -f docker/${{ matrix.image }}.Dockerfile -t vrce-${{ matrix.image }} .

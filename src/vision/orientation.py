@@ -3,8 +3,8 @@
 The angle comes from Orient Anything (Wang et al., ICML 2025; weights CC BY 4.0),
 a DINOv2 model trained on rendered objects that predicts an object's orientation
 from one image. In ``notebooks/orientation_comparison.ipynb`` it put 98% of
-turntable frames within 30° of the truth, against 52% for the 3D template fit it
-replaces. It runs on the subject vehicle with the background painted out.
+turntable frames within 30° of the truth, against 52% for a parametric 3D
+template fit. It runs on the subject vehicle with the background painted out.
 
 Angles: ``azimuth`` 0° means the car faces the camera and 90° that the camera
 stands at the car's left; ``elevation`` is the camera's height above the ground

@@ -4,7 +4,9 @@ The API never loads a model; only the worker does. Tests build the same
 dataclasses by hand with in-memory replacements.
 """
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -59,31 +61,45 @@ def build_app_services(config: dict) -> AppServices:
 
 
 def segmenter_classes(entries: list[dict]) -> dict:
-    """Class table from settings: keyed by ``model`` (the class name in the
-    weights) or, for older configurations, by numeric ``id``."""
+    """Class table from settings, keyed by ``model``: the class name in the weights."""
     from src.vision.schemas import VehicleClass
 
-    table = {}
-    for entry in entries:
-        key = entry["model"] if "model" in entry else int(entry["id"])
-        table[key] = VehicleClass(
+    return {
+        entry["model"]: VehicleClass(
             name=entry["name"],
-            color=tuple(entry["color"]),
             kind=entry.get("kind"),
             side=entry.get("side"),
             end=entry.get("end"),
         )
-    return table
+        for entry in entries
+    }
+
+
+def model_card(weights: str | Path) -> dict:
+    """The card the training pipeline promotes next to the weights, or ``{}``."""
+    path = Path(weights).with_suffix(".json")
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def segmenter_options(block: dict) -> dict:
+    """``conf`` and ``imgsz`` from the settings block, else from the model card;
+    the segmenter's own defaults where neither has them."""
+    card = model_card(block["weights"])
+    options = {}
+    conf = block.get("conf", card.get("recommended_conf"))
+    if conf is not None:
+        options["conf"] = float(conf)
+    imgsz = block.get("imgsz", card.get("imgsz"))
+    if imgsz is not None:
+        options["imgsz"] = int(imgsz)
+    return options
 
 
 def build_segmenter(block: dict):
     from src.vision.segmenter import VehicleSegmenter
 
     return VehicleSegmenter(
-        block["weights"],
-        segmenter_classes(block.get("classes", [])),
-        conf=float(block.get("conf", 0.6)),
-        imgsz=int(block.get("imgsz", 640)),
+        block["weights"], segmenter_classes(block.get("classes", [])), **segmenter_options(block)
     )
 
 
@@ -104,8 +120,7 @@ def build_vehicle_finder(block: dict):
     segmenter = VehicleSegmenter(
         block["weights"],
         {label: VehicleClass(label) for label in labels},
-        conf=float(block.get("conf", 0.4)),
-        imgsz=int(block.get("imgsz", 640)),
+        **segmenter_options(block),
     )
     return VehicleFinder(segmenter, labels)
 

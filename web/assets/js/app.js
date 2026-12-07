@@ -1,7 +1,6 @@
 import { api } from './api.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const MAX_PHOTOS = 30;
 const POLL_MS = 1200;
 const ACCEPT = 'image/jpeg,image/png,image/webp';
 
@@ -136,6 +135,7 @@ function collectLot(form, fields) {
 
 function renderNew() {
   const fields = lotFields(reference);
+  const { max_photos: maxPhotos, max_upload_mb: maxMb } = reference.limits;
   const files = [];
 
   const input = h('input', { type: 'file', accept: ACCEPT, multiple: true, hidden: true });
@@ -152,13 +152,13 @@ function renderNew() {
         onclick: () => { URL.revokeObjectURL(item.url); files.splice(index, 1); refreshPhotos(); },
       }, '×'),
     )));
-    counter.textContent = `${files.length} / ${MAX_PHOTOS} photos`;
+    counter.textContent = `${files.length} / ${maxPhotos} photos`;
     submit.disabled = files.length === 0;
   }
 
   function addFiles(list) {
     const accepted = [...list].filter((file) => ACCEPT.split(',').includes(file.type));
-    for (const file of accepted.slice(0, MAX_PHOTOS - files.length)) {
+    for (const file of accepted.slice(0, maxPhotos - files.length)) {
       files.push({ file, url: URL.createObjectURL(file) });
     }
     refreshPhotos();
@@ -184,9 +184,9 @@ function renderNew() {
       files.splice(0).forEach((item) => URL.revokeObjectURL(item.url));
       addFiles(pkg.photos);
       if (pkg.missing.length) problems.push(`photos not found in the folder: ${pkg.missing.join(', ')}`);
-      if (pkg.photos.length > MAX_PHOTOS) problems.push(`only the first ${MAX_PHOTOS} photos were taken`);
+      if (pkg.photos.length > maxPhotos) problems.push(`only the first ${maxPhotos} photos were taken`);
       notice.replaceChildren(h('p', { class: 'notice' },
-        `Imported ${pkg.name}: ${Math.min(pkg.photos.length, MAX_PHOTOS)} photos.`,
+        `Imported ${pkg.name}: ${Math.min(pkg.photos.length, maxPhotos)} photos.`,
         problems.length ? ` Check: ${problems.join('; ')}.` : ''));
     } catch (err) {
       notice.replaceChildren(errorBox(err.message));
@@ -211,7 +211,7 @@ function renderNew() {
     },
   },
   h('p', {}, 'Drop the lot photos here, or ', h('span', { class: 'link' }, 'browse')),
-  h('p', { class: 'muted' }, 'JPEG, PNG or WebP, up to 10 MB each'));
+  h('p', { class: 'muted' }, `JPEG, PNG or WebP, up to ${maxMb} MB each`));
 
   const form = h('form', {
     onsubmit: async (e) => {
@@ -547,8 +547,8 @@ function polygonArea(points) {
   return Math.abs(area / 2);
 }
 
-const SIDE_TEXT = { left: 'Left', right: 'Right', centre: 'Centre', center: 'Centre' };
-const END_TEXT = { front: 'Front', rear: 'Rear', middle: 'Middle' };
+const SIDE_TEXT = { left: 'Left', right: 'Right' };
+const END_TEXT = { front: 'Front', rear: 'Rear' };
 
 function showTooltip(tooltip, det, area, color) {
   const [x1, y1, x2, y2] = det.box;

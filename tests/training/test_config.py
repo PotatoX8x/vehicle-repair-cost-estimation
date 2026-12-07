@@ -13,7 +13,8 @@ def test_the_repository_config_loads():
 
     assert {"carparts", "cardd"} <= set(config.datasets)
     parts = config.experiment("parts-yolo26s")
-    assert parts.dataset == "carparts" and parts.output == "parts"
+    assert parts.dataset == "carparts" and parts.output == "parts_sided"
+    assert config.experiment("panels-yolo26s").output == "parts"
     # Left/right classes must never be trained with mirrored images
     for name, experiment in config.experiments.items():
         if experiment.dataset == "carparts":

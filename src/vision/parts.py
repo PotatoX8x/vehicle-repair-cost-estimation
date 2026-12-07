@@ -23,11 +23,11 @@ from src.vision.orientation import (
     place_parts,
     visible,
 )
-from src.vision.schemas import SegmentationResult
+from src.vision.schemas import Detection
 
 
 class Segmenter(Protocol):
-    def predict(self, image: np.ndarray) -> SegmentationResult: ...
+    def predict(self, image: np.ndarray) -> list[Detection]: ...
 
 
 class Orienter(Protocol):
@@ -74,7 +74,7 @@ class PartAnalyzer:
             towards its nose for drawing), ``None`` when not known.
         """
         found = [
-            d for d in self._segmenter.predict(frame.image).detections if frame.keeps(d.polygon)
+            d for d in self._segmenter.predict(frame.image) if frame.keeps(d.polygon)
         ]
         orientation = self._orientation(frame) if found else None
         centre = car_centre(frame)

@@ -16,7 +16,7 @@ from src.vision.damage import (
     summarise,
 )
 from src.vision.frame import Frame
-from src.vision.schemas import Detection, SegmentationResult
+from src.vision.schemas import Detection
 
 
 def square(x1, y1, x2, y2):
@@ -33,11 +33,11 @@ class FakeSegmenter:
         self.detections = detections
 
     def predict(self, image):
-        return SegmentationResult(image=image, counts={}, colors={}, detections=self.detections)
+        return self.detections
 
 
 def damage(label, box, confidence=0.8):
-    return Detection(label, confidence, (255, 0, 0), [tuple(p) for p in square(*box)], box)
+    return Detection(label, confidence, [tuple(p) for p in square(*box)], box)
 
 
 def test_damage_goes_to_the_part_holding_most_of_it():

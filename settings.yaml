@@ -6,6 +6,7 @@ api:
   max_photos: 30
   # Larger images are rejected outright
   max_megapixels: 50
+  # Counters are kept where RATELIMIT_STORAGE_URL points (src/api/limiter.py)
   rate_limit:
     default: ${RATE_LIMIT_DEFAULT:-120/minute}
     create: ${RATE_LIMIT_CREATE:-10/minute}
@@ -79,16 +80,13 @@ vision:
     size: base
     min_confidence: 0.5
 
-  # Weights come from the training pipeline (--stages promote); conf is the
-  # threshold from the model card, models/<name>.json
+  # Weights come from the training pipeline (--stages promote). conf and imgsz
+  # come from the model card next to them (models/<name>.json); set them here
+  # only to override it
   parts:
     weights: ${PROJECT_ROOT}/models/parts.pt
-    conf: 0.49
-    imgsz: 640
     # model: class name in the weights; name: UI label
-    # kind: kind of part (Bumper, Headlight, Rear light, Hood, Roof, Trunk,
-    #   Grille, Windscreen, Rear glass, Window, Mirror, Door, Fender,
-    #   Quarter panel, Rocker panel, Wheel, License plate); defaults to name
+    # kind: kind of part, a code in costs/seed/part_kinds.csv; defaults to name
     # side, end: where the class name already puts the part; the orientation
     #   fills in what it leaves open
     classes:
@@ -119,8 +117,6 @@ vision:
   # stage
   damage:
     weights: ${PROJECT_ROOT}/models/damage.pt
-    conf: 0.38
-    imgsz: 1024
     classes:
       - {model: dent, name: Dent, color: [255, 64, 64]}
       - {model: scratch, name: Scratch, color: [255, 214, 0]}

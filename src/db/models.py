@@ -28,6 +28,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from src.domain.repair import LINE_ACTIONS
+
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 # The names PostgreSQL gives constraints itself, so migrations can refer to them
@@ -41,7 +43,6 @@ NAMING_CONVENTION = {
 
 # US dollars, cents
 Money = Numeric(12, 2)
-LINE_ACTIONS = ("replace", "repair_heavy", "repair_light", "refinish", "allowance", "none")
 SEGMENT_BASES = ("model", "make", "default")
 Hours = Numeric(6, 2)
 

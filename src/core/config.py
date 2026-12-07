@@ -13,18 +13,8 @@ def _expand(raw: str) -> str:
     """Resolve ``${VAR}`` and ``${VAR:-default}`` placeholders against the environment.
 
     A set, non-empty variable wins; otherwise the inline default is used. A bare
-    ``${VAR}`` with no default and no env value is left untouched so it surfaces as a
-    visible error at first use rather than silently resolving to empty.
-
-    Parameters
-    ----------
-    raw : str
-        Raw YAML string potentially containing ``${...}`` placeholders.
-
-    Returns
-    -------
-    str
-        String with all resolvable placeholders substituted.
+    ``${VAR}`` with no default and no value is left as it is, so it fails visibly
+    at first use instead of resolving to empty.
     """
 
     def replace(match: re.Match) -> str:
@@ -40,20 +30,9 @@ def _expand(raw: str) -> str:
 
 
 def load_config(filename: str = "settings.yaml") -> dict:
-    """Load, expand and parse a YAML file from the project root (default ``settings.yaml``).
+    """Load, expand and parse a YAML file from the project root.
 
-    Sets the ``PROJECT_ROOT`` environment variable as a side effect so YAML
-    placeholders that reference it resolve correctly.
-
-    Parameters
-    ----------
-    filename : str, optional
-        File name relative to the project root, e.g. ``"training.yaml"``.
-
-    Returns
-    -------
-    dict
-        Fully resolved configuration tree.
+    Sets ``PROJECT_ROOT`` in the environment, so placeholders can refer to it.
     """
     root = detect_project_root()
     os.environ.setdefault("PROJECT_ROOT", str(root))

@@ -27,10 +27,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.models import Base, Hours, Money
+from src.domain.repair import ACTIONS
 
 QUALITIES = ("aftermarket", "used", "oem")
-OPERATIONS = ("replace", "repair_light", "repair_heavy", "refinish")
-ACTIONS = ("refinish", "repair_light", "repair_heavy", "replace")
 WORK = ("body", "paint")
 # Lot fields an allowance can depend on; "damage" is the primary or secondary damage
 CONDITIONS = ("damage", "airbags_deployed", "run_and_drive", "keys_present", "title_type")
@@ -178,7 +177,7 @@ class LabourTime(Base):
         UniqueConstraint(
             "part_kind", "operation", "scope_id", "valid_from", postgresql_nulls_not_distinct=True
         ),
-        _one_of("operation", OPERATIONS, "operation"),
+        _one_of("operation", ACTIONS, "operation"),
         CheckConstraint("0 <= min_hours AND min_hours <= max_hours", name="range"),
     )
 

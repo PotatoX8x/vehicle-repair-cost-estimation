@@ -8,16 +8,19 @@ import json
 import logging
 import urllib.request
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.catalogue import ExchangeRate
 
 logger = logging.getLogger(__name__)
 
+NBU_ZONE = ZoneInfo("Europe/Kyiv")
 NBU_URL = (
     "https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange"
     "?valcode=USD&date={day:%Y%m%d}&json"
@@ -41,25 +44,39 @@ def fetch_nbu_rate(day: date, timeout: float = 5.0) -> Decimal:
     return Decimal(str(payload[0]["rate"]))
 
 
-def usd_rate(
-    session: Session, day: date, fetch: Callable[[date], Decimal] = fetch_nbu_rate
-) -> ExchangeRate | None:
-    """The dollar rate for ``day``: stored, fetched, or the latest one before it.
+def kyiv_today() -> date:
+    """Today in Kyiv, the day NBU rates are dated by."""
+    return datetime.now(NBU_ZONE).date()
 
-    A fetched rate is added to the session; the caller commits it.
+
+def usd_rate(
+    sessions: sessionmaker[Session], day: date, fetch: Callable[[date], Decimal] = fetch_nbu_rate
+) -> ExchangeRate | None:
+    """The dollar rate for ``day``: stored, fetched and stored, or the latest one before it.
+
+    The NBU is asked with no transaction open, so a slow answer holds no connection.
     """
-    stored = session.get(ExchangeRate, day)
+    with sessions() as session:
+        stored = session.get(ExchangeRate, day)
     if stored is not None:
         return stored
     try:
         rate = ExchangeRate(rate_date=day, uah_per_usd=fetch(day), source="NBU")
     except (OSError, ValueError) as exc:
         logger.warning("No NBU rate for %s (%s); using the latest stored one", day, exc)
-        return session.scalars(
-            select(ExchangeRate)
-            .where(ExchangeRate.rate_date < day)
-            .order_by(ExchangeRate.rate_date.desc())
-            .limit(1)
-        ).first()
-    session.add(rate)
+        with sessions() as session:
+            return session.scalars(
+                select(ExchangeRate)
+                .where(ExchangeRate.rate_date < day)
+                .order_by(ExchangeRate.rate_date.desc())
+                .limit(1)
+            ).first()
+    with sessions() as session:
+        session.add(rate)
+        try:
+            session.commit()
+        except IntegrityError:
+            # Another worker stored the day's rate first
+            session.rollback()
+            return session.get(ExchangeRate, day)
     return rate

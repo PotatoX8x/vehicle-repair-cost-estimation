@@ -2,7 +2,7 @@
 
 import io
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from src.cost import rates
@@ -16,37 +16,58 @@ def failing(day):
     raise OSError("network down")
 
 
-def test_a_fetched_rate_is_stored(sessions):
+def store(sessions, *rows):
     with sessions() as session:
-        rate = usd_rate(session, DAY, lambda day: Decimal("41.5"))
+        for day, value in rows:
+            session.add(ExchangeRate(rate_date=day, uah_per_usd=Decimal(value), source="NBU"))
         session.commit()
 
-        assert rate.uah_per_usd == Decimal("41.5")
+
+def test_a_fetched_rate_is_stored(sessions):
+    rate = usd_rate(sessions, DAY, lambda day: Decimal("41.5"))
+
+    assert rate.uah_per_usd == Decimal("41.5")
+    with sessions() as session:
         assert session.get(ExchangeRate, DAY).source == "NBU"
 
 
 def test_a_stored_rate_is_used_without_fetching(sessions):
-    with sessions() as session:
-        session.add(ExchangeRate(rate_date=DAY, uah_per_usd=Decimal("41"), source="NBU"))
-        session.commit()
+    store(sessions, (DAY, "41"))
 
-        assert usd_rate(session, DAY, failing).uah_per_usd == 41
+    assert usd_rate(sessions, DAY, failing).uah_per_usd == 41
 
 
 def test_when_the_nbu_is_down_the_latest_earlier_rate_is_used(sessions):
-    with sessions() as session:
-        for day, value in [(date(2026, 11, 20), "40"), (date(2026, 11, 23), "41")]:
-            session.add(ExchangeRate(rate_date=day, uah_per_usd=Decimal(value), source="NBU"))
-        session.commit()
+    store(sessions, (date(2026, 11, 20), "40"), (date(2026, 11, 23), "41"))
 
-        rate = usd_rate(session, DAY, failing)
-
-    assert rate.rate_date == date(2026, 11, 23)
+    assert usd_rate(sessions, DAY, failing).rate_date == date(2026, 11, 23)
 
 
 def test_without_any_rate_there_is_none(sessions):
-    with sessions() as session:
-        assert usd_rate(session, DAY, failing) is None
+    assert usd_rate(sessions, DAY, failing) is None
+
+
+def test_a_rate_another_worker_stored_meanwhile_is_used(sessions):
+    def fetch_while_another_worker_stores(day):
+        store(sessions, (day, "41.4"))
+        return Decimal("41.5")
+
+    rate = usd_rate(sessions, DAY, fetch_while_another_worker_stores)
+
+    assert rate.uah_per_usd == Decimal("41.4")
+
+
+def test_today_is_the_day_in_kyiv(monkeypatch):
+    late_evening_utc = datetime(2026, 11, 25, 23, 30, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return late_evening_utc.astimezone(tz)
+
+    monkeypatch.setattr(rates, "datetime", Clock)
+
+    assert rates.kyiv_today() == date(2026, 11, 26)
 
 
 def test_the_nbu_answer_is_read(monkeypatch):

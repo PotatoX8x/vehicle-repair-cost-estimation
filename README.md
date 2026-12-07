@@ -180,12 +180,14 @@ Rows with `valid_from` keep their history: a new price is a new row with a
 later date. To apply edited files:
 
 ```bash
-python -m src.cost seed --prune # or: docker compose run --rm migrate
+python -m src.cost seed # or: docker compose run --rm migrate
+python -m src.cost seed --prune # also delete rows the files no longer list
 ```
 
 Without `--prune`, rows the files no longer list stay in the database and are
-reported; with it they are deleted, and estimates already made keep their
-amounts. The import validates every row first and reports problems by file and
+reported. With it they are deleted: estimates already made keep their amounts
+but lose the link to the rule or allowance that priced them, so pruning is
+never done on start-up. The import validates every row first and reports problems by file and
 line: unknown columns, extra cells, references to rows the files do not list,
 allowance values the lot can never have, and two scopes that can match the
 same car when neither is more specific (overlapping years, "3" and "3 series",
@@ -252,10 +254,10 @@ its output exists.
 
 ```bash
 python -m src.training list # datasets and experiments
-python -m src.training run parts-yolo26s # prepare, train, validate
-python -m src.training run parts-yolo26s --epochs 3 --set fraction=0.1 # quick check
-python -m src.training run parts-yolo26s --force train # retrain, keep the dataset
-python -m src.training run parts-yolo26s --stages promote # make it the served model
+python -m src.training run panels-yolo26s # prepare, train, validate
+python -m src.training run panels-yolo26s --epochs 3 --set fraction=0.1 # quick check
+python -m src.training run panels-yolo26s --force train # retrain, keep the dataset
+python -m src.training run panels-yolo26s --stages promote # make it the served model
 python -m src.training report # compare runs: runs/train/report.md
 ```
 
@@ -264,7 +266,8 @@ python -m src.training report # compare runs: runs/train/report.md
   (`ROBOFLOW_API_KEY`); the export is downloaded once.
 - `carparts` (Ultralytics, 23 part classes with sides) downloads by itself.
   Its experiments train without horizontal flips, because a mirrored photo
-  would keep the label `front_left_door` on what is now the right door.
+  would keep the label `front_left_door` on what is now the right door. Their
+  classes do not match `vision.parts`, so they promote to `parts_sided.pt`.
 - `cardd` needs access from [the CarDD authors](https://cardd-ustc.github.io/);
   put the extracted `CarDD_release` folder in `data/downloads/` or set `CARDD_PATH`.
 - Every run records its arguments, the dataset fingerprint and library

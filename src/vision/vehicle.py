@@ -91,7 +91,7 @@ class VehicleFinder:
         height, width = image.shape[:2]
         vehicles = [
             d
-            for d in self._segmenter.predict(image).detections
+            for d in self._segmenter.predict(image)
             if d.label in self._labels and len(d.polygon) >= 3
         ]
         if not vehicles:

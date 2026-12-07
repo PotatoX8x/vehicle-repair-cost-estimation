@@ -22,7 +22,7 @@ amounts are US dollars.
 
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
 from src.cost.catalogue import (
@@ -38,14 +38,15 @@ from src.cost.catalogue import (
     passed_over,
     starts_with,
 )
+from src.cost.money import cents
 from src.domain.lot import DamageZone, LotInput
+from src.domain.repair import SEVERITY, Action
 
-SEVERITY = {"refinish": 1, "repair_light": 2, "repair_heavy": 3, "replace": 4}
 ACTION_TEXT = {
-    "replace": "replace",
-    "repair_heavy": "heavy repair",
-    "repair_light": "light repair",
-    "refinish": "refinish",
+    Action.REPLACE: "replace",
+    Action.REPAIR_HEAVY: "heavy repair",
+    Action.REPAIR_LIGHT: "light repair",
+    Action.REFINISH: "refinish",
 }
 
 # Part kinds that show damage in a lot's damage zone
@@ -66,18 +67,13 @@ ZONE_KINDS = {
 ZONE_ENDS = {DamageZone.FRONT_END: "front", DamageZone.REAR_END: "rear"}
 
 ZERO = Decimal(0)
-CENT = Decimal("0.01")
 # Retail values below this give no repair ratio
 MIN_RETAIL = Decimal(1)
 Pair = tuple[Decimal, Decimal]
 
 
-def _cents(value: Decimal) -> Decimal:
-    return value.quantize(CENT, rounding=ROUND_HALF_UP)
-
-
 def _money(value: Decimal) -> float:
-    return float(_cents(value))
+    return float(cents(value))
 
 
 def _add(a: Pair, b: Pair) -> Pair:
@@ -116,11 +112,11 @@ class Line:
     # Each amount is rounded to cents first, so the stored lines add up to the total
     @property
     def low(self) -> Decimal:
-        return sum((_cents(pair[0]) for pair in self._amounts()), ZERO)
+        return sum((cents(pair[0]) for pair in self._amounts()), ZERO)
 
     @property
     def high(self) -> Decimal:
-        return sum((_cents(pair[1]) for pair in self._amounts()), ZERO)
+        return sum((cents(pair[1]) for pair in self._amounts()), ZERO)
 
     def _amounts(self) -> tuple[Pair, ...]:
         return self.parts, self.labour, self.paint, self.lump
@@ -627,7 +623,7 @@ def estimate(
         lines=lines,
         warnings=warnings,
         retail_value_usd=(
-            None if lot.est_retail_value is None else _cents(Decimal(str(lot.est_retail_value)))
+            None if lot.est_retail_value is None else cents(Decimal(str(lot.est_retail_value)))
         ),
         source_titles={code: source.title for code, source in catalogue.sources.items()},
     )

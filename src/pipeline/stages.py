@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.advice.advisor import Advisor
 from src.cost.catalogue import load_catalogue
 from src.cost.engine import estimate
-from src.cost.rates import fetch_nbu_rate, usd_rate
+from src.cost.rates import fetch_nbu_rate, kyiv_today, usd_rate
 from src.cost.records import save_estimate
 from src.domain.lot import vin_check_digit_ok
 from src.pipeline.context import LoadedPhoto, PipelineContext
@@ -53,7 +53,7 @@ def shrink(image: np.ndarray, max_side: int = MAX_ANALYSIS_SIDE) -> tuple[np.nda
 
 
 class LoadPhotosStage:
-    """Fetch and decode every photo. Photo triage will slot in here."""
+    """Fetch and decode every photo."""
 
     name = "photos"
 
@@ -183,7 +183,7 @@ class CostStage:
     fetch_rate : callable
         Gets the dollar rate for a day when none is stored.
     today : callable
-        The day whose prices and rate are used.
+        The day whose prices and rate are used; by default today in Kyiv.
     """
 
     name = "cost"
@@ -194,7 +194,7 @@ class CostStage:
         default_segment: str = "mid",
         min_confidence: float = 0.5,
         fetch_rate: Callable[[date], Any] = fetch_nbu_rate,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] = kyiv_today,
     ) -> None:
         self._sessions = sessions
         self._default_segment = default_segment
@@ -205,6 +205,7 @@ class CostStage:
     def run(self, ctx: PipelineContext) -> dict[str, Any]:
         damaged_parts = (ctx.results.get("damage") or {}).get("damaged_parts", [])
         day = self._today()
+        rate = usd_rate(self._sessions, day, self._fetch_rate)
         with self._sessions() as session:
             result = estimate(
                 damaged_parts,
@@ -213,7 +214,6 @@ class CostStage:
                 default_segment=self._default_segment,
                 min_confidence=self._min_confidence,
             )
-            rate = usd_rate(session, day, self._fetch_rate)
             save_estimate(session, ctx.assessment_id, result, rate)
             session.commit()
             output = result.to_dict()

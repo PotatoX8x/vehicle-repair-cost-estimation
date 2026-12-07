@@ -48,6 +48,8 @@ class AssessmentSummary(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: str
+    status: str = Field(description="ok when every dependency is, else degraded.")
     version: str
     database: str
+    queue: str
+    storage: str

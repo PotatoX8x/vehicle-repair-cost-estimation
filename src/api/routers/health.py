@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -13,18 +14,30 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["health"])
 
 
+def _check(name: str, probe: Callable[[], object]) -> str:
+    try:
+        probe()
+    except Exception:
+        logger.warning("Health check: %s unavailable", name, exc_info=True)
+        return "unavailable"
+    return "ok"
+
+
+def _database(services: AppServices) -> None:
+    with services.engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+
+
 @router.get("/health", response_model=HealthResponse)
 def health(services: Annotated[AppServices, Depends(get_services)]) -> HealthResponse:
-    """Liveness plus a database check. Unauthenticated, for orchestrators."""
-    try:
-        with services.engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-        database = "ok"
-    except Exception:
-        logger.warning("Health check: database unavailable", exc_info=True)
-        database = "unavailable"
+    """The API and every service it depends on. Unauthenticated, for orchestrators."""
+    checks = {
+        "database": _check("database", lambda: _database(services)),
+        "queue": _check("queue", services.job_queue.ping),
+        "storage": _check("storage", services.file_store.ping),
+    }
     return HealthResponse(
-        status="ok" if database == "ok" else "degraded",
+        status="ok" if set(checks.values()) == {"ok"} else "degraded",
         version=str(services.config.get("api", {}).get("version", "unknown")),
-        database=database,
+        **checks,
     )

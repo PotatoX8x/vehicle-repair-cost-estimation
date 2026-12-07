@@ -72,8 +72,9 @@ services:
       - "127.0.0.1:5000:5000"
     restart: unless-stopped
 
-  # Brings the schema up to date and makes the catalogue equal costs/seed (rows
-  # the files drop are deleted), then exits; the API and the worker wait for it
+  # Brings the schema up to date and imports costs/seed, then exits; the API and
+  # the worker wait for it. Rows the files drop are only reported: deleting them
+  # takes python -m src.cost seed --prune, run by hand
   migrate:
     build:
       context: .
@@ -82,7 +83,7 @@ services:
     command:
       - sh
       - -c
-      - alembic -c pyproject.toml upgrade head && python -m src.cost seed --prune
+      - alembic -c pyproject.toml upgrade head && python -m src.cost seed
     environment: *app-env
     volumes:
       - ./src:/app/src:ro
@@ -105,7 +106,9 @@ services:
       - --port=8000
       - --reload
       - --reload-dir=/app/src
-    environment: *app-env
+    environment:
+      <<: *app-env
+      RATELIMIT_STORAGE_URL: redis://redis:6379/1
     volumes:
       - ./src:/app/src:ro
       - ./web:/app/web:ro

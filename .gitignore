@@ -4,7 +4,6 @@ __pycache__/
 .env
 .pytest_cache/
 models/
-models/pretrained/
 runs/
 /data/*
 !/data/samples/
@@ -16,4 +15,4 @@ runs/
 /docs
 /notebooks
 CLAUDE.md
-./claude
+.claude/settings.local.json

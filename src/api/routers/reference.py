@@ -1,8 +1,10 @@
+from dataclasses import asdict
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 
 from src.api.dependencies import get_services
+from src.api.uploads import UploadLimits
 from src.container import AppServices
 from src.domain.lot import Auction, DamageZone, OdometerStatus, OdometerUnit, TitleType, choices
 from src.domain.status import STAGES
@@ -24,7 +26,7 @@ def _hex(color: list[int]) -> str:
 
 @router.get("/reference", summary="Choice lists and labels for the lot form and the result view")
 def reference(services: Annotated[AppServices, Depends(get_services)]) -> dict[str, Any]:
-    """One source of truth for enums, so the UI never hard-codes them."""
+    """One source of truth for enums and limits, so the UI never hard-codes them."""
     vision = services.config.get("vision", {})
     part_classes = (vision.get("parts") or {}).get("classes", [])
     damage_classes = (vision.get("damage") or {}).get("classes", [])
@@ -38,4 +40,5 @@ def reference(services: Annotated[AppServices, Depends(get_services)]) -> dict[s
         "stages": [{"name": name, "label": label} for name, label in STAGES],
         "part_colors": {entry["name"]: _hex(entry["color"]) for entry in part_classes},
         "damage_colors": {entry["name"]: _hex(entry["color"]) for entry in damage_classes},
+        "limits": asdict(UploadLimits.from_config(services.config)),
     }
