@@ -1,7 +1,8 @@
 import json
 import uuid
+from datetime import date
 
-from src.db.models import Assessment
+from src.db.models import Assessment, CostEstimate
 from tests.conftest import RecordingQueue, image_bytes, make_services
 
 
@@ -127,13 +128,30 @@ def test_queue_outage_fails_the_assessment_and_returns_503(client, services):
         assert assessment.status == "failed"
 
 
-def test_list_shows_recent_first_with_photo_counts(client):
-    post(client, [jpeg()], {"make": "Kia"})
-    post(client, [jpeg(), jpeg("b.jpg")], {"make": "Audi"})
+def test_list_shows_recent_first_with_bid_repair_cost_and_verdict(client, services):
+    post(client, [jpeg()], {"make": "Kia", "current_bid": 1250})
+    audi = post(client, [jpeg()], {"make": "Audi"}).json()["id"]
+    with services.session_factory() as session:
+        assessment = session.get(Assessment, uuid.UUID(audi))
+        assessment.results = {"advice": {"verdict": "caution"}}
+        session.add(CostEstimate(
+            assessment_id=assessment.id,
+            segment="mid",
+            segment_basis="default",
+            low_usd=525,
+            expected_usd=1357.5,
+            high_usd=2230,
+            priced_on=date(2026, 12, 7),
+        ))
+        session.commit()
 
     body = client.get("/api/v1/assessments").json()
 
-    assert [(item["title"], item["photo_count"]) for item in body] == [("Audi", 2), ("Kia", 1)]
+    assert [
+        (item["title"], item["current_bid"], item["repair_low_usd"], item["repair_high_usd"],
+         item["verdict"])
+        for item in body
+    ] == [("Audi", None, 525.0, 2230.0, "caution"), ("Kia", 1250.0, None, None, None)]
 
 
 def test_reference_lists_choices_and_stages(client):
@@ -150,6 +168,16 @@ def test_reference_gives_the_upload_limits_of_the_settings(client):
     body = client.get("/api/v1/reference").json()
 
     assert body["limits"] == {"max_photos": 3, "max_upload_mb": 1, "max_megapixels": 1.0}
+
+
+def test_reference_says_which_fuel_types_have_an_engine_and_a_battery(client):
+    body = client.get("/api/v1/reference").json()
+
+    assert {"value": "plug_in_hybrid", "label": "Plug-in hybrid"} in body["fuel_types"]
+    assert body["powertrain"] == {
+        "no_engine": ["electric"],
+        "battery": ["electric", "plug_in_hybrid"],
+    }
 
 
 def test_health_reports_every_dependency(client):
@@ -171,7 +199,7 @@ def test_health_is_degraded_while_the_queue_is_down():
     assert (body["status"], body["queue"], body["database"]) == ("degraded", "unavailable", "ok")
 
 
-def test_cross_origin_requests_may_only_read_and_create():
+def test_cross_origin_requests_may_only_read_create_and_delete():
     from fastapi.testclient import TestClient
 
     from src.api.app import create_app
@@ -182,5 +210,5 @@ def test_cross_origin_requests_may_only_read_and_create():
                 "Origin": "http://localhost:8000", "Access-Control-Request-Method": method,
             })
 
-        assert preflight("POST").status_code == 200
-        assert preflight("DELETE").status_code == 400
+        assert preflight("DELETE").status_code == 200
+        assert preflight("PUT").status_code == 400

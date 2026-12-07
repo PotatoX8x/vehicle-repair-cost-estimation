@@ -4,12 +4,13 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
+from src.cost.records import load_estimate
 from src.db.models import Assessment, Photo
 from src.db.session import create_tables, make_engine, make_session_factory
 from src.domain.status import initial_stages
+from src.pipeline.advice import AdviceStage
 from src.pipeline.runner import PipelineRunner
 from src.pipeline.stages import (
-    AdviceStage,
     CostStage,
     DamageStage,
     LoadPhotosStage,
@@ -73,17 +74,22 @@ def create(sessions, store, photos=1, lot=None, data=None):
     return assessment.id
 
 
-def runner(sessions, store, segmenter=None, **overrides):
+def vision_stages(sessions, store, segmenter=None, **overrides):
     stages = {
         "photos": LoadPhotosStage(store),
         "vehicle": VehicleStage(),
         "parts": PartsStage(PartAnalyzer(segmenter or FakeSegmenter())),
         "damage": DamageStage(),
         "cost": CostStage(sessions, fetch_rate=lambda day: Decimal("41.5")),
-        "advice": AdviceStage(),
     }
     stages.update(overrides)
-    return PipelineRunner(list(stages.values()), sessions)
+    return list(stages.values())
+
+
+def runner(sessions, store, segmenter=None, **overrides):
+    advice = overrides.pop("advice", AdviceStage())
+    stages = vision_stages(sessions, store, segmenter, **overrides)
+    return PipelineRunner([*stages, advice], sessions)
 
 
 def load(sessions, assessment_id):
@@ -103,7 +109,67 @@ def test_successful_run_marks_every_stage_done(setup):
     assert len(assessment.results["photos"]) == 2
     assert assessment.results["vehicle"]["vin_check_digit_ok"] is True
     assert assessment.results["damage"]["stub"] is True
-    assert assessment.results["cost"]["lines"] == []
+    assert "advice" in assessment.results
+
+
+def test_the_cost_is_kept_as_rows_only(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    runner(sessions, store).run(assessment_id)
+
+    assert "cost" not in load(sessions, assessment_id).results
+    with sessions() as session:
+        assert load_estimate(session, assessment_id)["lines"] == []
+
+
+def test_the_vision_stages_hand_the_assessment_over_for_advice(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    handed = []
+
+    PipelineRunner(vision_stages(sessions, store), sessions, then=handed.append).run(
+        assessment_id
+    )
+
+    assessment = load(sessions, assessment_id)
+    assert handed == [assessment_id]
+    assert (assessment.status, assessment.stages["cost"]) == ("running", "done")
+    assert assessment.stages["advice"] == "pending"
+
+
+def test_the_advice_worker_finishes_from_the_stored_results(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    PipelineRunner(vision_stages(sessions, store), sessions, then=lambda _: None).run(
+        assessment_id
+    )
+    seen = {}
+
+    class Advisor:
+        def advise(self, lot, results):
+            seen.update(results)
+            return {"verdict": "fine"}
+
+    PipelineRunner([AdviceStage(Advisor(), sessions)], sessions).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert (assessment.status, assessment.results["advice"]) == ("done", {"verdict": "fine"})
+    assert {"photos", "vehicle", "damage", "cost"} <= seen.keys()
+
+
+def test_a_failed_hand_over_fails_the_next_stage(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    def broker_down(_):
+        raise ConnectionError("broker down")
+
+    PipelineRunner(vision_stages(sessions, store), sessions, then=broker_down).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert (assessment.status, assessment.stages["advice"]) == ("failed", "failed")
+    assert assessment.error == "advice: not queued: broker down"
 
 
 class FakeOrienter:
@@ -176,6 +242,13 @@ def test_missing_assessment_is_ignored(setup):
 
 
 def test_stage_order_is_enforced(setup):
+    sessions, _ = setup
+
+    with pytest.raises(ValueError, match="do not match"):
+        PipelineRunner([DamageStage(), VehicleStage()], sessions, then=print)
+
+
+def test_stages_short_of_the_last_need_a_hand_over(setup):
     sessions, _ = setup
 
     with pytest.raises(ValueError, match="do not match"):

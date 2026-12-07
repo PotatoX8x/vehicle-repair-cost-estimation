@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from src.domain.lot import LotInput, TitleType, choices, vin_check_digit_ok
+from src.domain.lot import FuelType, LotInput, TitleType, choices, vin_check_digit_ok
 
 
 def test_empty_input_is_valid_with_defaults():
@@ -26,6 +26,33 @@ def test_blank_strings_become_none():
     lot = LotInput(vin="", make="  ", description="")
 
     assert lot.vin is None and lot.make is None and lot.description is None
+
+
+def test_the_fuel_type_is_unknown_until_given():
+    assert LotInput().fuel_type is FuelType.UNKNOWN
+
+
+def test_an_electric_car_takes_a_battery_capacity():
+    lot = LotInput(fuel_type="electric", battery_kwh=75)
+
+    assert lot.battery_kwh == 75 and lot.engine_volume is None
+
+
+def test_an_electric_car_with_an_engine_volume_is_refused():
+    with pytest.raises(ValidationError, match="no engine volume"):
+        LotInput(fuel_type="electric", engine_volume=2.0)
+
+
+def test_a_plug_in_hybrid_takes_both_an_engine_volume_and_a_battery():
+    lot = LotInput(fuel_type="plug_in_hybrid", engine_volume=2.5, battery_kwh=18.1)
+
+    assert (lot.engine_volume, lot.battery_kwh) == (2.5, 18.1)
+
+
+@pytest.mark.parametrize("fuel", ["petrol", "diesel", "hybrid", "unknown"])
+def test_a_battery_capacity_without_a_plug_is_refused(fuel):
+    with pytest.raises(ValidationError, match="Battery capacity"):
+        LotInput(fuel_type=fuel, battery_kwh=1.5)
 
 
 def test_check_digit():

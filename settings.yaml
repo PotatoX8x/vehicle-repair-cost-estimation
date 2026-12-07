@@ -10,6 +10,21 @@ api:
   rate_limit:
     default: ${RATE_LIMIT_DEFAULT:-120/minute}
     create: ${RATE_LIMIT_CREATE:-10/minute}
+    # Sign-up and sign-in
+    auth: ${RATE_LIMIT_AUTH:-10/minute}
+
+# Accounts: email and password, a session cookie per signed-in browser
+auth:
+  session_days: 7
+  # Send the cookie over HTTPS only; needs the site served over HTTPS
+  secure_cookie: ${SECURE_COOKIE:-false}
+  # scrypt cost as log2 n: 17 takes about 128 MiB and a quarter of a second
+  password_cost: 17
+
+# The advice worker deletes assessments this old, photos and estimates included,
+# every hour. Remove the block to keep them
+retention:
+  days: 30
 
 database:
   url: ${DATABASE_URL:-postgresql+psycopg://vrce:vrce@127.0.0.1:5432/vrce}

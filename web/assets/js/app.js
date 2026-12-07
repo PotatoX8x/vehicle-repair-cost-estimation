@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, SignInRequired } from './api.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const POLL_MS = 1200;
@@ -6,6 +6,8 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
 
 const view = document.getElementById('view');
 let reference = null;
+// The signed-in account, { email }, or null
+let user = null;
 // Bumped on every navigation so a stale poll loop knows to stop
 let routeToken = 0;
 
@@ -31,8 +33,21 @@ function errorBox(message) {
   return h('p', { class: 'error' }, message);
 }
 
-function badge(status) {
-  return h('span', { class: `badge badge-${status}` }, status);
+// Line icons drawn with the text colour; trusted constants, so innerHTML is safe
+const ICONS = {
+  trash:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
+};
+
+function icon(name) {
+  const el = h('span', { class: 'icon', 'aria-hidden': 'true' });
+  el.innerHTML = ICONS[name];
+  return el;
+}
+
+// Times are shown as stored, in UTC, whatever the browser's time zone
+function formatTime(iso) {
+  return `${new Date(iso).toLocaleString(undefined, { timeZone: 'UTC' })} UTC`;
 }
 
 function labelOf(list, value) {
@@ -50,12 +65,22 @@ function setActiveNav(name) {
   }
 }
 
+function showAccount() {
+  document.getElementById('account').hidden = !user;
+  document.getElementById('account-email').textContent = user ? user.email : '';
+  for (const link of document.querySelectorAll('[data-nav]')) link.hidden = !user;
+}
+
 async function route() {
   const token = ++routeToken;
   const hash = location.hash || '#/';
   const match = hash.match(/^#\/assessments\/([0-9a-f-]{36})$/);
   try {
     await loadReference();
+    if (!user) {
+      user = await api.me();
+      showAccount();
+    }
     if (match) {
       setActiveNav(null);
       await renderResult(match[1], token);
@@ -67,12 +92,163 @@ async function route() {
       renderNew();
     }
   } catch (err) {
-    view.replaceChildren(errorBox(err.message));
+    if (err instanceof SignInRequired) {
+      user = null;
+      showAccount();
+      renderSignIn();
+    } else {
+      view.replaceChildren(errorBox(err.message));
+    }
   }
 }
 
+document.getElementById('sign-out').addEventListener('click', async () => {
+  await api.logout().catch(() => null);
+  user = null;
+  showAccount();
+  location.hash = '#/';
+  route();
+});
+
 window.addEventListener('hashchange', route);
 route();
+
+// Mirrors the server's check, which has the last word
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// A labelled input with a message line under it, outside the label so a click
+// on the message does not focus the input
+function checkedField(input, label) {
+  const message = h('span', { class: 'field-message', 'aria-live': 'polite' });
+  const field = h('div', { class: 'field' }, h('label', { for: input.id }, label), input, message);
+  return {
+    input,
+    field,
+    show(text) {
+      message.textContent = text;
+      input.classList.toggle('is-invalid', Boolean(text));
+    },
+  };
+}
+
+// Each mode builds a fresh form: password managers read the autocomplete hints
+// when a form appears, so switching hints on the same inputs leaves them stale
+function renderSignIn(creating = false, emailValue = '') {
+  setActiveNav(null);
+  const { min: minLength, max: maxLength } = reference.password_length;
+  // What the server refused, e.g. an email that already has an account
+  const formMessage = h('span', { class: 'field-message', 'aria-live': 'polite' });
+  let busy = false;
+  const email = checkedField(h('input', {
+    id: 'f-email', name: 'email', type: 'email', autocomplete: 'username', maxlength: 255,
+  }), 'Email');
+  email.input.value = emailValue;
+  const password = checkedField(h('input', {
+    id: 'f-password',
+    name: 'password',
+    type: 'password',
+    autocomplete: creating ? 'new-password' : 'current-password',
+    minlength: creating ? minLength : null,
+    maxlength: maxLength,
+  }), 'Password');
+  const repeat = creating
+    ? checkedField(h('input', {
+      id: 'f-repeat', name: 'password-repeat', type: 'password', autocomplete: 'new-password', maxlength: maxLength,
+    }), 'Repeat password')
+    : null;
+  const submit = h('button', { class: 'button', type: 'submit' }, creating ? 'Create account' : 'Sign in');
+  const tabs = h('div', { class: 'tabs', role: 'tablist' }, [false, true].map((mode) => h('button', {
+    class: `tab${mode === creating ? ' is-active' : ''}`,
+    type: 'button',
+    role: 'tab',
+    'aria-selected': String(mode === creating),
+    onclick: () => { if (mode !== creating) renderSignIn(mode, email.input.value); },
+  }, mode ? 'Sign up' : 'Sign in')));
+
+  // A field's message appears once it has been left, or typed into for the passwords
+  const touched = new Set();
+
+  function emailError() {
+    const value = email.input.value.trim();
+    if (!value) return 'Enter your email.';
+    if (!EMAIL.test(value)) return 'Enter an email like name@example.com.';
+    return '';
+  }
+
+  function passwordError() {
+    const { length } = password.input.value;
+    if (!length) return 'Enter your password.';
+    if (creating && length < minLength) return `At least ${minLength} characters: ${minLength - length} more.`;
+    return '';
+  }
+
+  // strict: as on submit, with no allowance for a password still being typed
+  function repeatError(strict) {
+    const value = repeat.input.value;
+    if (!value) return 'Repeat the password.';
+    if (value === password.input.value) return '';
+    // Still being typed out correctly
+    const typing = !strict && document.activeElement === repeat.input
+      && password.input.value.startsWith(value);
+    return typing ? '' : 'The passwords do not match.';
+  }
+
+  function validate(strict = false) {
+    const errors = { email: emailError(), password: passwordError() };
+    if (repeat) errors.repeat = repeatError(strict);
+    email.show(touched.has('email') ? errors.email : '');
+    password.show(touched.has('password') ? errors.password : '');
+    if (repeat) repeat.show(touched.has('repeat') ? errors.repeat : '');
+    // Sign-up waits for valid fields. Sign-in stays enabled: Chrome may autofill
+    // a saved password without an input event
+    const ready = !errors.email && !errors.password
+      && (!repeat || repeat.input.value === password.input.value);
+    submit.disabled = busy || (repeat !== null && !ready);
+    return Object.values(errors).every((error) => !error);
+  }
+
+  for (const [name, entry] of Object.entries({ email, password, repeat })) {
+    if (!entry) continue;
+    entry.input.addEventListener('blur', () => { if (entry.input.value) touched.add(name); validate(); });
+    entry.input.addEventListener('input', () => {
+      if (name !== 'email') touched.add(name);
+      formMessage.textContent = '';
+      validate();
+    });
+  }
+
+  const form = h('form', {
+    class: 'panel sign-in',
+    novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      formMessage.textContent = '';
+      ['email', 'password', 'repeat'].forEach((name) => touched.add(name));
+      if (!validate(true)) return;
+      busy = true;
+      submit.disabled = true;
+      try {
+        user = await (creating ? api.register : api.login)(email.input.value.trim(), password.input.value);
+        showAccount();
+        route();
+      } catch (err) {
+        formMessage.textContent = err.message;
+        busy = false;
+        validate();
+      }
+    },
+  },
+  h('h1', {}, creating ? 'Create an account' : 'Sign in'),
+  email.field,
+  password.field,
+  repeat ? repeat.field : null,
+  tabs,
+  submit,
+  formMessage);
+
+  view.replaceChildren(form);
+  validate();
+}
 
 const TRI = [
   { value: '', label: 'Unknown' },
@@ -87,6 +263,9 @@ function lotFields(ref) {
     { name: 'make', label: 'Make', type: 'text', attrs: { placeholder: 'Toyota' } },
     { name: 'model', label: 'Model', type: 'text', attrs: { placeholder: 'Camry' } },
     { name: 'trim', label: 'Trim', type: 'text', attrs: { placeholder: 'SE' } },
+    { name: 'fuel_type', label: 'Fuel', type: 'select', options: ref.fuel_types, value: 'unknown' },
+    { name: 'engine_volume', label: 'Engine volume, l', type: 'number', attrs: { min: 0.5, max: 10, step: 0.1, placeholder: '2.5' } },
+    { name: 'battery_kwh', label: 'Battery, kWh', type: 'number', attrs: { min: 1, max: 300, step: 0.1, placeholder: '75' } },
     { name: 'odometer', label: 'Odometer', type: 'number', attrs: { min: 0 } },
     { name: 'odometer_unit', label: 'Odometer unit', type: 'select', options: ref.odometer_units },
     { name: 'odometer_status', label: 'Odometer status', type: 'select', options: ref.odometer_statuses, value: 'unknown' },
@@ -101,7 +280,7 @@ function lotFields(ref) {
     { name: 'auction', label: 'Auction', type: 'select', options: [{ value: '', label: '—' }, ...ref.auctions] },
     { name: 'lot_number', label: 'Lot number', type: 'text' },
     { name: 'destination_country', label: 'Register in', type: 'select', options: ref.countries, value: 'UA' },
-    { name: 'reference_url', label: 'Lot link (for your reference, not opened)', type: 'text', wide: true, attrs: { placeholder: 'https://…' } },
+    { name: 'reference_url', label: 'Lot link', type: 'text', wide: true, attrs: { placeholder: 'https://…' } },
     { name: 'description', label: 'Description / notes from the lot card', type: 'textarea', wide: true },
   ];
 }
@@ -119,6 +298,17 @@ function fieldControl(field) {
     control = h('input', { id, name: field.name, type: field.type, ...field.attrs });
   }
   return h('label', { class: `field${field.wide ? ' field-wide' : ''}`, for: id }, field.label, control);
+}
+
+// Shows the engine and battery fields only for the fuel types that have them
+function fitPowertrain(form) {
+  const fuel = form.elements.fuel_type.value;
+  const { no_engine: noEngine, battery } = reference.powertrain;
+  for (const [name, shown] of [['engine_volume', !noEngine.includes(fuel)], ['battery_kwh', battery.includes(fuel)]]) {
+    const control = form.elements[name];
+    control.closest('.field').hidden = !shown;
+    if (!shown) control.value = '';
+  }
 }
 
 function collectLot(form, fields) {
@@ -181,13 +371,12 @@ function renderNew() {
     try {
       const pkg = await readLotPackage(list);
       const problems = fillLot(form, fields, pkg.lot);
+      fitPowertrain(form);
       files.splice(0).forEach((item) => URL.revokeObjectURL(item.url));
       addFiles(pkg.photos);
       if (pkg.missing.length) problems.push(`photos not found in the folder: ${pkg.missing.join(', ')}`);
       if (pkg.photos.length > maxPhotos) problems.push(`only the first ${maxPhotos} photos were taken`);
-      notice.replaceChildren(h('p', { class: 'notice' },
-        `Imported ${pkg.name}: ${Math.min(pkg.photos.length, maxPhotos)} photos.`,
-        problems.length ? ` Check: ${problems.join('; ')}.` : ''));
+      if (problems.length) notice.replaceChildren(h('p', { class: 'notice' }, `Check the import: ${problems.join('; ')}.`));
     } catch (err) {
       notice.replaceChildren(errorBox(err.message));
     }
@@ -239,6 +428,8 @@ function renderNew() {
   h('div', { class: 'form-actions' }, submit, counter),
   errorSlot);
 
+  form.elements.fuel_type.addEventListener('change', () => fitPowertrain(form));
+  fitPowertrain(form);
   refreshPhotos();
   view.replaceChildren(
     h('div', { class: 'page-head' }, h('h1', {}, 'New assessment'), importButton, importInput),
@@ -294,7 +485,7 @@ async function readLotPackage(list) {
   } else {
     photos.push(...images.sort((a, b) => a.name.localeCompare(b.name)));
   }
-  return { name: manifest.name, lot: doc.lot ?? {}, photos, missing };
+  return { lot: doc.lot ?? {}, photos, missing };
 }
 
 // Resets the form and fills it from a lot object; returns a list of problems
@@ -320,7 +511,7 @@ function fillLot(form, fields, lot) {
 }
 
 async function renderResult(id, token) {
-  const state = { photo: 0, showParts: true, showDamage: true, showOrientation: true, showVehicle: true, lastUpdate: null, data: null };
+  const state = { photo: 0, showParts: true, showDamage: true, showOrientation: false, showVehicle: false, lastUpdate: null, data: null };
 
   while (token === routeToken) {
     const data = await api.get(id);
@@ -341,18 +532,11 @@ function drawResult(state) {
 
   const head = h('div', { class: 'page-head' },
     h('h1', {}, data.title || 'Assessment'),
-    badge(data.status),
-    h('span', { class: 'muted' }, new Date(data.created_at).toLocaleString()));
-
-  const stages = h('section', { class: 'panel' },
-    h('h2', { class: 'panel-title' }, 'Progress'),
-    h('div', { class: 'stages' },
-      data.stages.map((stage) => h('span', { class: `stage stage-${stage.status}`, title: stage.status }, stage.label))));
+    h('span', { class: 'muted' }, formatTime(data.created_at)));
 
   // replaceChildren would print a null as the text "null"
   view.replaceChildren(...[
     head,
-    stages,
     data.error ? errorBox(data.error) : null,
     drawViewer(state),
     h('div', { class: 'cards' },
@@ -514,8 +698,6 @@ function drawViewer(state) {
         h('span', { class: 'conf' }, `${Math.round(det.confidence * 100)}%`));
         return rows[index];
       })),
-      h('p', { class: 'muted' }, vehicleText(analysis.vehicle)),
-      h('p', { class: 'muted' }, orientationText(analysis.orientation)),
       damageList);
   }
 
@@ -603,24 +785,6 @@ function moveTooltip(tooltip, box, event) {
   const y = Math.min(event.clientY - frame.top + 14, frame.height - size.height - margin);
   tooltip.style.left = `${Math.max(margin, x)}px`;
   tooltip.style.top = `${Math.max(margin, y)}px`;
-}
-
-function vehicleText(vehicle) {
-  if (!vehicle) return 'Whole photo analysed: no vehicle stands out in it.';
-  const others = vehicle.others === 1 ? '1 other vehicle' : `${vehicle.others} other vehicles`;
-  return vehicle.others
-    ? `Only the ${vehicle.label} in the dashed outline is analysed; ${others} ignored.`
-    : `The ${vehicle.label} in the dashed outline is analysed.`;
-}
-
-function orientationText(orientation) {
-  if (!orientation) return 'Orientation unknown: parts are named from their labels only.';
-  const one = (list) => (list.length === 1 ? list[0] : null);
-  const end = one(orientation.ends);
-  const side = one(orientation.sides);
-  const view = [end, side].filter(Boolean).join(' ') + (end && side ? '' : side ? ' side' : '');
-  return `Seen from the ${view || 'front'} (${Math.round(orientation.azimuth)}° around the car); `
-    + 'the arrow points to its nose.';
 }
 
 function stageCard(title, data, stage, busy) {
@@ -789,6 +953,9 @@ function drawFacts(lot) {
   const money = (v) => (v === null || v === undefined ? null : `$${v.toLocaleString()}`);
   const rows = [
     ['VIN', lot.vin],
+    ['Fuel', labelOf(reference.fuel_types, lot.fuel_type)],
+    ['Engine volume', lot.engine_volume != null ? `${lot.engine_volume} l` : null],
+    ['Battery', lot.battery_kwh != null ? `${lot.battery_kwh} kWh` : null],
     ['Odometer', lot.odometer != null ? `${lot.odometer.toLocaleString()} ${lot.odometer_unit}` : null],
     ['Odometer status', labelOf(reference.odometer_statuses, lot.odometer_status)],
     ['Title', labelOf(reference.title_types, lot.title_type)],
@@ -810,20 +977,85 @@ function drawFacts(lot) {
     lot.description ? h('p', { class: 'muted' }, lot.description) : null);
 }
 
+function recommendationCell(item) {
+  const verdict = VERDICTS[item.verdict];
+  if (verdict) return h('td', { class: `verdict-text ${verdict.tone}` }, verdict.text);
+  const pending = { queued: 'In progress', running: 'In progress', failed: 'Failed' }[item.status];
+  return h('td', { class: 'muted' }, pending || '—');
+}
+
+// "Delete this assessment?" under the trash icon; on <body>, so the table can
+// be redrawn under it
+let confirmBox = null;
+
+function closeConfirm() {
+  confirmBox?.remove();
+  confirmBox = null;
+}
+
+document.addEventListener('click', closeConfirm);
+window.addEventListener('hashchange', closeConfirm);
+
+function confirmDelete(anchor, item) {
+  closeConfirm();
+  const errorSlot = h('p', { class: 'confirm-error' });
+  const yes = h('button', {
+    class: 'confirm-yes',
+    type: 'button',
+    onclick: async () => {
+      yes.disabled = true;
+      try {
+        await api.remove(item.id);
+        closeConfirm();
+        await renderHistory();
+      } catch (err) {
+        if (err instanceof SignInRequired) { closeConfirm(); route(); return; }
+        errorSlot.textContent = err.message;
+        yes.disabled = false;
+      }
+    },
+  }, 'Delete');
+  const box = h('div', { class: 'confirm-box', onclick: (e) => e.stopPropagation() },
+    h('p', { class: 'confirm-text' }, 'Delete this assessment with its photos?'),
+    errorSlot,
+    h('div', { class: 'confirm-actions' },
+      h('button', { class: 'confirm-no', type: 'button', onclick: closeConfirm }, 'Cancel'),
+      yes));
+  document.body.append(box);
+
+  const at = anchor.getBoundingClientRect();
+  const size = box.getBoundingClientRect();
+  const margin = 8;
+  const left = Math.max(margin, Math.min(at.right - size.width, window.innerWidth - size.width - margin));
+  box.style.left = `${left}px`;
+  box.style.top = `${at.bottom + window.scrollY + 6}px`;
+  confirmBox = box;
+}
+
 async function renderHistory() {
   const items = await api.list();
   const body = items.length === 0
     ? h('p', { class: 'muted' }, 'No assessments yet.')
     : h('table', { class: 'table' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Created'), h('th', {}, 'Vehicle'), h('th', {}, 'Photos'), h('th', {}, 'Status'))),
+      h('thead', {}, h('tr', {},
+        h('th', {}, 'Created'), h('th', {}, 'Vehicle'), h('th', { class: 'num' }, 'Bid'),
+        h('th', { class: 'num' }, 'Repair estimate'), h('th', {}, 'Recommendation'), h('th'))),
       h('tbody', {}, items.map((item) => h('tr', {
         'data-href': `#/assessments/${item.id}`,
         onclick: () => { location.hash = `#/assessments/${item.id}`; },
       },
-      h('td', {}, new Date(item.created_at).toLocaleString()),
+      h('td', {}, formatTime(item.created_at)),
       h('td', {}, item.title || '—'),
-      h('td', {}, String(item.photo_count)),
-      h('td', {}, badge(item.status))))));
+      h('td', { class: 'num' }, item.current_bid === null ? '—' : usd(item.current_bid)),
+      h('td', { class: 'num' }, item.repair_low_usd === null ? '—' : span(item.repair_low_usd, item.repair_high_usd)),
+      recommendationCell(item),
+      h('td', { class: 'row-actions' }, h('button', {
+        class: 'row-delete',
+        type: 'button',
+        title: 'Delete',
+        'aria-label': 'Delete',
+        onclick: (e) => { e.stopPropagation(); confirmDelete(e.currentTarget, item); },
+      }, icon('trash')))))));
 
   view.replaceChildren(
     h('div', { class: 'page-head' }, h('h1', {}, 'History')),

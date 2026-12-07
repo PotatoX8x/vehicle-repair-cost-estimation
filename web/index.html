@@ -14,8 +14,17 @@
     <nav class="topbar-nav">
       <a href="#/" data-nav="new">New assessment</a>
       <a href="#/history" data-nav="history">History</a>
-      <a href="/docs" target="_blank" rel="noopener">API</a>
     </nav>
+    <div class="account" id="account" hidden>
+      <span class="account-user">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        <span id="account-email"></span>
+      </span>
+      <button class="account-sign-out" type="button" id="sign-out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Sign out
+      </button>
+    </div>
   </header>
 
   <main class="wrapper" id="view"></main>

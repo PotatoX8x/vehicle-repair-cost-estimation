@@ -1,4 +1,4 @@
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -9,14 +9,19 @@ def make_engine(url: str) -> Engine:
     """Create an engine for ``url``.
 
     In-memory SQLite (used by the tests) needs a single shared connection, or
-    every new connection would see an empty database.
+    every new connection would see an empty database, and foreign keys turned
+    on to cascade deletes as PostgreSQL does.
     """
     if url.startswith("sqlite") and ":memory:" in url:
-        return create_engine(
+        engine = create_engine(
             url,
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
+        event.listen(
+            engine, "connect", lambda connection, _: connection.execute("PRAGMA foreign_keys=ON")
+        )
+        return engine
     return create_engine(url, pool_pre_ping=True)
 
 

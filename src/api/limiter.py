@@ -4,6 +4,8 @@ from slowapi.util import get_remote_address
 DEFAULT_LIMITS = {
     "default": "120/minute",
     "create": "10/minute",
+    # Sign-up and sign-in, per address: slows down password guessing
+    "auth": "10/minute",
 }
 
 # Filled from the config by create_app; read at request time, so routes can

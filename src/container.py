@@ -1,6 +1,8 @@
-"""Builds the object graph for the two processes: the API and the worker.
+"""Builds the object graph for the three processes: the API, the vision
+worker and the advice worker.
 
-The API never loads a model; only the worker does. Tests build the same
+The API never loads a model and the advice worker calls only the language
+model; the vision worker loads the vision models. Tests build the same
 dataclasses by hand with in-memory replacements.
 """
 
@@ -12,7 +14,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.session import make_engine, make_session_factory
-from src.jobs.queue import CeleryJobQueue, JobQueue
+from src.jobs.queue import ADVISE_TASK, CeleryJobQueue, JobQueue
 from src.pipeline.runner import PipelineRunner
 from src.storage.file_store import FileStore, S3FileStore
 
@@ -36,6 +38,17 @@ class WorkerServices:
     session_factory: sessionmaker[Session]
     file_store: FileStore
     runner: PipelineRunner
+
+
+@dataclass
+class AdviceServices:
+    config: dict
+    engine: Engine
+    session_factory: sessionmaker[Session]
+    file_store: FileStore
+    runner: PipelineRunner
+    # Assessments older than this are deleted; None keeps them
+    retention_days: int | None
 
 
 def build_file_store(config: dict) -> S3FileStore:
@@ -143,12 +156,8 @@ def build_part_analyzer(vision: dict):
 
 def build_worker_services(config: dict) -> WorkerServices:
     # Imported here so the API process never pulls in OpenCV-heavy stage code
-    from src.advice.advisor import Advisor
-    from src.advice.rules import RuleBase
     from src.core.tracing import setup_tracing
-    from src.llm import build_llm
     from src.pipeline.stages import (
-        AdviceStage,
         CostStage,
         DamageStage,
         LoadPhotosStage,
@@ -178,14 +187,36 @@ def build_worker_services(config: dict) -> WorkerServices:
             default_segment=cost.get("default_segment", "mid"),
             min_confidence=float(cost.get("min_confidence", 0.5)),
         ),
-        AdviceStage(
-            Advisor(build_llm((config.get("llm") or {}).get("advice")), RuleBase(session_factory))
-        ),
     ]
+    advice_queue = CeleryJobQueue(config["queue"]["broker_url"], ADVISE_TASK)
     return WorkerServices(
         config=config,
         engine=engine,
         session_factory=session_factory,
         file_store=file_store,
-        runner=PipelineRunner(stages, session_factory),
+        runner=PipelineRunner(stages, session_factory, then=advice_queue.enqueue),
+    )
+
+
+def build_advice_services(config: dict) -> AdviceServices:
+    from src.advice.advisor import Advisor
+    from src.advice.rules import RuleBase
+    from src.core.tracing import setup_tracing
+    from src.llm import build_llm
+    from src.pipeline.advice import AdviceStage
+
+    engine = make_engine(config["database"]["url"])
+    session_factory = make_session_factory(engine)
+    setup_tracing(config.get("tracing"))
+    advisor = Advisor(
+        build_llm((config.get("llm") or {}).get("advice")), RuleBase(session_factory)
+    )
+    days = (config.get("retention") or {}).get("days")
+    return AdviceServices(
+        config=config,
+        engine=engine,
+        session_factory=session_factory,
+        file_store=build_file_store(config),
+        runner=PipelineRunner([AdviceStage(advisor, session_factory)], session_factory),
+        retention_days=None if days is None else int(days),
     )

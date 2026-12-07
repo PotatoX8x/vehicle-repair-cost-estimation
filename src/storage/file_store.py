@@ -6,6 +6,7 @@ work against any S3-compatible store. Tests use the in-memory store.
 
 import logging
 import time
+from collections.abc import Sequence
 from typing import Protocol
 
 import boto3
@@ -13,6 +14,9 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger(__name__)
+
+# The most keys one S3 DeleteObjects request takes
+DELETE_BATCH = 1000
 
 
 class FileStore(Protocol):
@@ -26,6 +30,10 @@ class FileStore(Protocol):
 
     def get(self, key: str) -> bytes:
         """Return the object's bytes; raise ``FileNotFoundError`` if absent."""
+        ...
+
+    def delete(self, keys: Sequence[str]) -> None:
+        """Remove the objects; keys that are already gone are no error."""
         ...
 
 
@@ -92,6 +100,18 @@ class S3FileStore:
             raise
         return response["Body"].read()
 
+    def delete(self, keys: Sequence[str]) -> None:
+        keys = list(keys)
+        for start in range(0, len(keys), DELETE_BATCH):
+            batch = keys[start:start + DELETE_BATCH]
+            response = self._client.delete_objects(
+                Bucket=self.bucket,
+                Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
+            )
+            errors = response.get("Errors") or []
+            if errors:
+                raise OSError(f"Could not delete {len(errors)} object(s), e.g. {errors[0]}")
+
 
 class InMemoryFileStore:
     """``FileStore`` kept in a dict, for tests and quick local runs."""
@@ -113,3 +133,7 @@ class InMemoryFileStore:
             return self.objects[key][0]
         except KeyError:
             raise FileNotFoundError(key) from None
+
+    def delete(self, keys: Sequence[str]) -> None:
+        for key in keys:
+            self.objects.pop(key, None)

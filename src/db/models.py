@@ -1,8 +1,9 @@
-"""Relational model: assessments, their photos and their cost estimates.
+"""Relational model: users, assessments, their photos and their cost estimates.
 
-Stage outputs also live in the assessment's ``results`` JSON, which is what the
-UI reads. The cost estimate is additionally kept as rows, so estimates can be
-queried across assessments. The cost catalogue is in :mod:`src.db.catalogue`.
+Stage outputs live in the assessment's ``results`` JSON, except the cost
+estimate, which is kept only as rows (``cost_estimates``, ``cost_lines``) so
+estimates can be queried across assessments. The cost catalogue is in
+:mod:`src.db.catalogue`.
 
 The schema is created and changed by Alembic migrations (``src/db/migrations``).
 """
@@ -55,16 +56,47 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # Stored lower-case
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    # scrypt$<log2 n>$<r>$<p>$<salt>$<hash>, see src.auth.passwords
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UserSession(Base):
+    """A signed-in browser. The cookie holds the token; only its hash is stored."""
+
+    __tablename__ = "user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+    user: Mapped[User] = relationship()
+
+
 class Assessment(Base):
     __tablename__ = "assessments"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # None for assessments made before accounts existed: nobody sees them
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     status: Mapped[str] = mapped_column(String(16), index=True)
     # Stage name -> StageStatus value
     stages: Mapped[dict] = mapped_column(JSONType, default=dict)
     # LotInput as submitted
     lot: Mapped[dict] = mapped_column(JSONType, default=dict)
-    # Stage name -> that stage's output
+    # Stage name -> that stage's output; the cost stage's is in cost_estimates
     results: Mapped[dict] = mapped_column(JSONType, default=dict)
     error: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)

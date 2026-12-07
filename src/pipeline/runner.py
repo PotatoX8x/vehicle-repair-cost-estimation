@@ -1,6 +1,6 @@
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,26 +14,47 @@ logger = logging.getLogger(__name__)
 
 
 class PipelineRunner:
-    """Runs the stages of one assessment in order and records progress.
+    """Runs stages of one assessment in order and records progress.
 
     Every status change is committed straight away, in its own short
     transaction, so the API can show progress while the job runs. The first
     stage that raises fails the assessment; the stages after it are skipped.
 
+    A runner may cover the first stages only and hand the assessment over for
+    the rest, which another process runs with the outputs stored so far. A
+    stage whose ``stores_output`` is false keeps its output in the context
+    only, for the stages after it in the same run.
+
     Parameters
     ----------
     stages : Sequence[Stage]
-        Stages in execution order; names must match ``STAGE_NAMES``.
+        Stages in execution order: consecutive names of ``STAGE_NAMES``,
+        through the last one unless ``then`` hands over the rest.
     session_factory : sessionmaker
         Database sessions.
+    then : callable, optional
+        Queues the assessment for the remaining stages once these are done.
     """
 
-    def __init__(self, stages: Sequence[Stage], session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        stages: Sequence[Stage],
+        session_factory: sessionmaker[Session],
+        then: Callable[[uuid.UUID], None] | None = None,
+    ) -> None:
         names = tuple(stage.name for stage in stages)
-        if names != STAGE_NAMES:
-            raise ValueError(f"Stages {names} do not match {STAGE_NAMES}.")
+        start = STAGE_NAMES.index(names[0]) if names and names[0] in STAGE_NAMES else -1
+        end = start + len(names)
+        rest = STAGE_NAMES[end:]
+        if start < 0 or STAGE_NAMES[start:end] != names or bool(rest) != (then is not None):
+            raise ValueError(
+                f"Stages {names} do not match {STAGE_NAMES}: give consecutive stages, "
+                "through the last unless a hand-over runs the rest."
+            )
         self._stages = list(stages)
+        self._rest = rest
         self._sessions = session_factory
+        self._then = then
 
     def run(self, assessment_id: uuid.UUID) -> None:
         ctx = self._start(assessment_id)
@@ -62,17 +83,29 @@ class PipelineRunner:
                     step.set_outputs({stage.name: tracing.preview(output)})
             except Exception as exc:
                 logger.exception("Assessment %s failed at stage %s", assessment_id, stage.name)
-                skipped = [later.name for later in self._stages[index + 1:]]
+                skipped = [later.name for later in self._stages[index + 1:]] + list(self._rest)
                 self._fail(assessment_id, stage.name, skipped, f"{stage.name}: {exc}")
                 return AssessmentStatus.FAILED
             ctx.results[stage.name] = output
-            self._update(
-                assessment_id, stage=(stage.name, StageStatus.DONE), result=(stage.name, output)
-            )
+            stored = (stage.name, output) if getattr(stage, "stores_output", True) else None
+            self._update(assessment_id, stage=(stage.name, StageStatus.DONE), result=stored)
 
+        if self._then is not None:
+            return self._hand_over(assessment_id)
         self._update(assessment_id, status=AssessmentStatus.DONE)
         logger.info("Assessment %s done", assessment_id)
         return AssessmentStatus.DONE
+
+    def _hand_over(self, assessment_id: uuid.UUID) -> AssessmentStatus:
+        """Queue the remaining stages; the assessment stays running meanwhile."""
+        try:
+            self._then(assessment_id)
+        except Exception as exc:
+            logger.exception("Could not hand over assessment %s", assessment_id)
+            following, *skipped = self._rest
+            self._fail(assessment_id, following, skipped, f"{following}: not queued: {exc}")
+            return AssessmentStatus.FAILED
+        return AssessmentStatus.RUNNING
 
     def _start(self, assessment_id: uuid.UUID) -> PipelineContext | None:
         with self._sessions() as session:
@@ -87,6 +120,7 @@ class PipelineRunner:
                 assessment_id=assessment.id,
                 lot=LotInput.model_validate(assessment.lot),
                 photos=[PhotoRef(photo.id, photo.storage_key) for photo in assessment.photos],
+                results=dict(assessment.results),
             )
 
     def _update(

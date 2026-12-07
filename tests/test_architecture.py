@@ -15,3 +15,16 @@ def test_api_does_not_import_ml_libraries():
     ).stdout.strip()
 
     assert out == "[]"
+
+
+def test_the_advice_worker_does_not_import_ml_libraries():
+    """It shares the worker image but should not pay for the vision models' memory."""
+    code = (
+        "import sys, src.container, src.pipeline.advice, src.retention; "
+        f"print([m for m in {HEAVY!r} if m in sys.modules])"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    assert out == "[]"

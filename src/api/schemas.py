@@ -4,6 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from src.auth import passwords
 from src.domain.lot import LotInput
 
 
@@ -43,8 +44,11 @@ class AssessmentSummary(BaseModel):
     id: uuid.UUID
     status: str
     title: str
-    photo_count: int
     created_at: datetime
+    current_bid: float | None = Field(description="From the lot details, US dollars.")
+    repair_low_usd: float | None
+    repair_high_usd: float | None
+    verdict: str | None = Field(description="reasonable, caution or avoid, once advised.")
 
 
 class HealthResponse(BaseModel):
@@ -53,3 +57,16 @@ class HealthResponse(BaseModel):
     database: str
     queue: str
     storage: str
+
+
+class Credentials(BaseModel):
+    email: str = Field(max_length=255)
+    password: str = Field(max_length=passwords.MAX_LENGTH)
+
+
+class NewAccount(Credentials):
+    password: str = Field(min_length=passwords.MIN_LENGTH, max_length=passwords.MAX_LENGTH)
+
+
+class UserRead(BaseModel):
+    email: str

@@ -16,10 +16,10 @@ from fastapi import (
 )
 from fastapi.responses import Response
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.api.dependencies import get_services, get_session
+from src.api.dependencies import current_user, get_services, get_session
 from src.api.limiter import limit, limiter
 from src.api.schemas import (
     AssessmentCreated,
@@ -30,9 +30,11 @@ from src.api.schemas import (
 )
 from src.api.uploads import ImageTooLarge, UnsupportedImage, UploadLimits, inspect_image
 from src.container import AppServices
-from src.db.models import Assessment, Photo
+from src.cost.records import load_estimate
+from src.db.models import Assessment, CostEstimate, Photo, User
 from src.domain.lot import LotInput
 from src.domain.status import STAGES, AssessmentStatus, initial_stages
+from src.retention import delete_assessments
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ router = APIRouter(prefix="/v1", tags=["assessments"])
 
 _Services = Annotated[AppServices, Depends(get_services)]
 _Session = Annotated[Session, Depends(get_session)]
+_User = Annotated[User, Depends(current_user)]
 
 
 def _parse_lot(raw: str) -> LotInput:
@@ -52,12 +55,34 @@ def _parse_lot(raw: str) -> LotInput:
         ) from exc
 
 
+def _discard(services: AppServices, keys: list[str]) -> None:
+    """Remove the photos of an assessment that could not be recorded."""
+    if not keys:
+        return
+    try:
+        services.file_store.delete(keys)
+    except Exception:
+        logger.exception("Could not remove %d orphaned photo(s)", len(keys))
+
+
 def _photo_url(assessment_id: uuid.UUID, photo_id: uuid.UUID) -> str:
     return f"/api/v1/assessments/{assessment_id}/photos/{photo_id}"
 
 
-def _to_read(assessment: Assessment) -> AssessmentRead:
+def _owned(session: Session, assessment_id: uuid.UUID, user: User) -> Assessment:
+    """The user's assessment; someone else's is as missing as one that never was."""
+    assessment = session.get(Assessment, assessment_id)
+    if assessment is None or assessment.owner_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Assessment not found.")
+    return assessment
+
+
+def _to_read(session: Session, assessment: Assessment) -> AssessmentRead:
     lot = LotInput.model_validate(assessment.lot)
+    results = dict(assessment.results)
+    cost = load_estimate(session, assessment.id)
+    if cost is not None:
+        results["cost"] = cost
     return AssessmentRead(
         id=assessment.id,
         status=assessment.status,
@@ -80,7 +105,7 @@ def _to_read(assessment: Assessment) -> AssessmentRead:
             )
             for photo in assessment.photos
         ],
-        results=assessment.results,
+        results=results,
     )
 
 
@@ -95,6 +120,7 @@ def create_assessment(
     request: Request,
     services: _Services,
     session: _Session,
+    user: _User,
     photos: Annotated[
         list[UploadFile],
         File(description="JPEG, PNG or WebP photos, within the limits GET /reference gives."),
@@ -133,11 +159,13 @@ def create_assessment(
 
     assessment = Assessment(
         id=uuid.uuid4(),
+        owner_id=user.id,
         status=AssessmentStatus.QUEUED.value,
         stages=initial_stages(),
         lot=lot_input.model_dump(mode="json"),
         results={},
     )
+    stored: list[str] = []
     for position, (name, data, info) in enumerate(uploads):
         photo_id = uuid.uuid4()
         key = f"assessments/{assessment.id}/photos/{photo_id}.{info.extension}"
@@ -145,9 +173,11 @@ def create_assessment(
             services.file_store.put(key, data, info.content_type)
         except Exception as exc:
             logger.exception("Could not store photo %s", key)
+            _discard(services, stored)
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "File storage is unavailable."
             ) from exc
+        stored.append(key)
         assessment.photos.append(Photo(
             id=photo_id,
             position=position,
@@ -160,7 +190,11 @@ def create_assessment(
         ))
 
     session.add(assessment)
-    session.commit()
+    try:
+        session.commit()
+    except Exception:
+        _discard(services, stored)
+        raise
 
     try:
         services.job_queue.enqueue(assessment.id)
@@ -180,29 +214,30 @@ def create_assessment(
 @router.get("/assessments", response_model=list[AssessmentSummary], summary="Recent assessments")
 def list_assessments(
     session: _Session,
+    user: _User,
     limit_: Annotated[int, Query(alias="limit", ge=1, le=100)] = 20,
 ) -> list[AssessmentSummary]:
-    photo_counts = (
-        select(Photo.assessment_id, func.count(Photo.id).label("count"))
-        .group_by(Photo.assessment_id)
-        .subquery()
-    )
     rows = session.execute(
-        select(Assessment, func.coalesce(photo_counts.c.count, 0))
-        .outerjoin(photo_counts, photo_counts.c.assessment_id == Assessment.id)
+        select(Assessment, CostEstimate.low_usd, CostEstimate.high_usd)
+        .outerjoin(CostEstimate, CostEstimate.assessment_id == Assessment.id)
+        .where(Assessment.owner_id == user.id)
         .order_by(Assessment.created_at.desc())
         .limit(limit_)
     ).all()
-    return [
-        AssessmentSummary(
+    summaries = []
+    for assessment, low, high in rows:
+        lot = LotInput.model_validate(assessment.lot)
+        summaries.append(AssessmentSummary(
             id=assessment.id,
             status=assessment.status,
-            title=LotInput.model_validate(assessment.lot).title(),
-            photo_count=count,
+            title=lot.title(),
             created_at=assessment.created_at,
-        )
-        for assessment, count in rows
-    ]
+            current_bid=lot.current_bid,
+            repair_low_usd=None if low is None else float(low),
+            repair_high_usd=None if high is None else float(high),
+            verdict=(assessment.results.get("advice") or {}).get("verdict"),
+        ))
+    return summaries
 
 
 @router.get(
@@ -210,11 +245,27 @@ def list_assessments(
     response_model=AssessmentRead,
     summary="Status, progress and results of an assessment",
 )
-def get_assessment(assessment_id: uuid.UUID, session: _Session) -> AssessmentRead:
-    assessment = session.get(Assessment, assessment_id)
-    if assessment is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Assessment not found.")
-    return _to_read(assessment)
+def get_assessment(assessment_id: uuid.UUID, session: _Session, user: _User) -> AssessmentRead:
+    return _to_read(session, _owned(session, assessment_id, user))
+
+
+@router.delete(
+    "/assessments/{assessment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an assessment with its photos and estimate",
+)
+def delete_assessment(
+    assessment_id: uuid.UUID, services: _Services, session: _Session, user: _User
+) -> Response:
+    assessment = _owned(session, assessment_id, user)
+    try:
+        delete_assessments(session, services.file_store, [assessment])
+    except Exception as exc:
+        logger.exception("Could not delete assessment %s", assessment_id)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "File storage is unavailable."
+        ) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -224,8 +275,13 @@ def get_assessment(assessment_id: uuid.UUID, session: _Session) -> AssessmentRea
     summary="Download a stored photo",
 )
 def get_photo(
-    assessment_id: uuid.UUID, photo_id: uuid.UUID, services: _Services, session: _Session
+    assessment_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    services: _Services,
+    session: _Session,
+    user: _User,
 ) -> Response:
+    _owned(session, assessment_id, user)
     photo = session.get(Photo, photo_id)
     if photo is None or photo.assessment_id != assessment_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found.")

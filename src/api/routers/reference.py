@@ -5,8 +5,19 @@ from fastapi import APIRouter, Depends
 
 from src.api.dependencies import get_services
 from src.api.uploads import UploadLimits
+from src.auth import passwords
 from src.container import AppServices
-from src.domain.lot import Auction, DamageZone, OdometerStatus, OdometerUnit, TitleType, choices
+from src.domain.lot import (
+    BATTERY_FUELS,
+    NO_ENGINE_FUELS,
+    Auction,
+    DamageZone,
+    FuelType,
+    OdometerStatus,
+    OdometerUnit,
+    TitleType,
+    choices,
+)
 from src.domain.status import STAGES
 
 router = APIRouter(prefix="/v1", tags=["reference"])
@@ -36,9 +47,15 @@ def reference(services: Annotated[AppServices, Depends(get_services)]) -> dict[s
         "odometer_statuses": choices(OdometerStatus),
         "odometer_units": choices(OdometerUnit),
         "auctions": choices(Auction),
+        "fuel_types": choices(FuelType),
+        "powertrain": {
+            "no_engine": sorted(NO_ENGINE_FUELS),
+            "battery": sorted(BATTERY_FUELS),
+        },
         "countries": COUNTRIES,
         "stages": [{"name": name, "label": label} for name, label in STAGES],
         "part_colors": {entry["name"]: _hex(entry["color"]) for entry in part_classes},
         "damage_colors": {entry["name"]: _hex(entry["color"]) for entry in damage_classes},
         "limits": asdict(UploadLimits.from_config(services.config)),
+        "password_length": {"min": passwords.MIN_LENGTH, "max": passwords.MAX_LENGTH},
     }

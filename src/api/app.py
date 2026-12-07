@@ -17,7 +17,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from src.api.limiter import configure_limits, limiter
-from src.api.routers import assessments, health, reference
+from src.api.routers import assessments, auth, health, reference
 from src.container import AppServices, build_app_services
 from src.core.config import load_config
 from src.core.logging import setup_logging
@@ -67,7 +67,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
@@ -77,6 +77,7 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
     app.include_router(health.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
     app.include_router(assessments.router, prefix="/api")
     app.include_router(reference.router, prefix="/api")
 

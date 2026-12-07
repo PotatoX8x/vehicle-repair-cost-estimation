@@ -188,16 +188,12 @@ def test_an_empty_catalogue_is_reported():
     assert any("catalogue is empty" in warning for warning in result.warnings)
 
 
-def test_the_output_is_plain_json_in_dollars(catalogue):
-    out = estimate([damaged("Door", ("Dent", 0.9))], LotInput(), catalogue).to_dict()
+def test_totals_add_up_the_lines(catalogue):
+    result = estimate([damaged("Door", ("Dent", 0.9))], LotInput(), catalogue)
 
-    assert out["currency"] == "USD"
-    assert (out["low_usd"], out["expected_usd"], out["high_usd"]) == (100.0, 130.0, 160.0)
-    assert out["lines"][0]["labour_usd"] == [80.0, 130.0]
-    assert out["sources"] == [
-        {"code": "garage", "title": "garage"},
-        {"code": "guide", "title": "guide"},
-    ]
+    assert (result.low, result.expected, result.high) == (100, 130, 160)
+    assert result.lines[0].labour == (80, 130)
+    assert result.lines[0].sources == ["garage", "guide"]
 
 
 def test_a_model_row_covers_longer_model_names():

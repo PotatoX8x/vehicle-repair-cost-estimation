@@ -18,8 +18,10 @@ TEST_CONFIG = {
         "max_photos": 3,
         "max_megapixels": 1,
         # High enough that ordinary tests never trip it
-        "rate_limit": {"default": "1000/minute", "create": "1000/minute"},
+        "rate_limit": {"default": "1000/minute", "create": "1000/minute", "auth": "1000/minute"},
     },
+    # Cheap hashes keep the tests fast
+    "auth": {"password_cost": 4},
     "vision": {
         "parts": {"classes": [{"model": "bumper", "name": "Bumper", "color": [255, 140, 0]}]}
     },
@@ -66,10 +68,15 @@ def services() -> AppServices:
     return make_services()
 
 
-@pytest.fixture
-def client(services):
-    from fastapi.testclient import TestClient
+PASSWORD = "correct horse battery"
 
+
+def sign_up(client, email: str = "owner@example.com", password: str = PASSWORD):
+    return client.post("/api/v1/auth/register", json={"email": email, "password": password})
+
+
+@pytest.fixture
+def app(services):
     from src.api.app import create_app
     from src.api.limiter import limiter
 
@@ -78,5 +85,20 @@ def client(services):
     if hasattr(storage, "reset"):
         storage.reset()
 
-    with TestClient(create_app(services)) as test_client:
+    return create_app(services)
+
+
+@pytest.fixture
+def anonymous(app):
+    """A client that has not signed in."""
+    from fastapi.testclient import TestClient
+
+    with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def client(anonymous):
+    """A client signed in to a new account."""
+    assert sign_up(anonymous).status_code == 201
+    return anonymous

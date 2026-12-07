@@ -15,11 +15,10 @@ import cv2
 import numpy as np
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.advice.advisor import Advisor
 from src.cost.catalogue import load_catalogue
 from src.cost.engine import estimate
 from src.cost.rates import fetch_nbu_rate, kyiv_today, usd_rate
-from src.cost.records import save_estimate
+from src.cost.records import estimate_view, save_estimate
 from src.domain.lot import vin_check_digit_ok
 from src.pipeline.context import LoadedPhoto, PipelineContext
 from src.storage.file_store import FileStore
@@ -169,8 +168,9 @@ class DamageStage:
 class CostStage:
     """Repair cost range from the damaged parts and the cost catalogue.
 
-    The estimate is stored as rows (``cost_estimates``, ``cost_lines``) and
-    returned for the UI, with the NBU dollar rate to show it in hryvnias.
+    The estimate is stored only as rows (``cost_estimates``, ``cost_lines``),
+    with the NBU dollar rate to show it in hryvnias; the output passed on to
+    the recommendation is read back from them.
 
     Parameters
     ----------
@@ -187,6 +187,8 @@ class CostStage:
     """
 
     name = "cost"
+    # The runner keeps the output out of the results JSON
+    stores_output = False
 
     def __init__(
         self,
@@ -214,11 +216,9 @@ class CostStage:
                 default_segment=self._default_segment,
                 min_confidence=self._min_confidence,
             )
-            save_estimate(session, ctx.assessment_id, result, rate)
+            record = save_estimate(session, ctx.assessment_id, result, rate)
             session.commit()
-            output = result.to_dict()
-            output["uah_per_usd"] = None if rate is None else float(rate.uah_per_usd)
-            output["rate_date"] = None if rate is None else rate.rate_date.isoformat()
+            output = estimate_view(session, record)
         logger.info(
             "Assessment %s: repair cost %s to %s USD (%s, %d lines)",
             ctx.assessment_id,
@@ -229,20 +229,3 @@ class CostStage:
         )
         return output
 
-
-class AdviceStage:
-    """Recommendation on whether to bid, written from the results of the stages before.
-
-    Parameters
-    ----------
-    advisor : Advisor, optional
-        Writes it; without one, the template sums up the numbers.
-    """
-
-    name = "advice"
-
-    def __init__(self, advisor: Advisor | None = None) -> None:
-        self._advisor = advisor or Advisor(None)
-
-    def run(self, ctx: PipelineContext) -> dict[str, Any]:
-        return self._advisor.advise(ctx.lot, ctx.results)

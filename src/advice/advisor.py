@@ -114,7 +114,8 @@ anything that needs the car in hand (repair quotes, test drives), anyone they \
 cannot reach (the seller), steps that come after buying (customs, \
 certification, registration) and anything the facts already answer. Fewer \
 items are better than filler; an empty checklist is fine.
-- The lot details (odometer, keys, run and drive, airbags, title, damage, \
+- The lot details (fuel, engine volume, battery, odometer, keys, run and \
+drive, airbags, title, damage, \
 value) are what the bidder copied from the lot page. Never tell them to check \
 or confirm these fields; when one that matters is missing or unknown, say so \
 in a risk.

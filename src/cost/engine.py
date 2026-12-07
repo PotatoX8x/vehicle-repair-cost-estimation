@@ -72,10 +72,6 @@ MIN_RETAIL = Decimal(1)
 Pair = tuple[Decimal, Decimal]
 
 
-def _money(value: Decimal) -> float:
-    return float(cents(value))
-
-
 def _add(a: Pair, b: Pair) -> Pair:
     return a[0] + b[0], a[1] + b[1]
 
@@ -129,29 +125,6 @@ class Line:
         if scope is not None and (self.scope is None or scope.rank > self.scope.rank):
             self.scope = scope
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "part": self.part,
-            "part_kind": self.part_kind,
-            "action": self.action,
-            "damage": self.damage,
-            "parts_usd": [_money(v) for v in self.parts],
-            "labour_hours": [float(v) for v in self.labour_hours],
-            "labour_usd": [_money(v) for v in self.labour],
-            "paint_usd": [_money(v) for v in self.paint],
-            "low_usd": _money(self.low),
-            "high_usd": _money(self.high),
-            "assumed": self.assumed,
-            "uncertain": self.uncertain,
-            "reason": self.reason,
-            "notes": self.notes,
-            "sources": self.sources,
-            "scope": None
-            if self.scope is None
-            else {"code": self.scope.code, "name": self.scope.name},
-            "variants": self.variants,
-            "lead_time_days": self.lead_time_days,
-        }
 
 
 @dataclass
@@ -162,7 +135,6 @@ class Estimate:
     lines: list[Line]
     warnings: list[str]
     retail_value_usd: Decimal | None = None
-    source_titles: dict[str, str] = field(default_factory=dict)
 
     @property
     def low(self) -> Decimal:
@@ -186,26 +158,6 @@ class Estimate:
     def lead_time_days(self) -> int | None:
         days = [line.lead_time_days for line in self.lines if line.lead_time_days is not None]
         return max(days) if days else None
-
-    def to_dict(self) -> dict[str, Any]:
-        used = sorted({code for line in self.lines for code in line.sources})
-        return {
-            "currency": "USD",
-            "segment": self.segment,
-            "segment_basis": self.segment_basis,
-            "priced_on": self.priced_on.isoformat(),
-            "low_usd": _money(self.low),
-            "expected_usd": _money(self.expected),
-            "high_usd": _money(self.high),
-            "retail_value_usd": (
-                None if self.retail_value_usd is None else _money(self.retail_value_usd)
-            ),
-            "repair_ratio": None if self.repair_ratio is None else float(self.repair_ratio),
-            "lead_time_days": self.lead_time_days,
-            "lines": [line.to_dict() for line in self.lines],
-            "warnings": self.warnings,
-            "sources": [{"code": c, "title": self.source_titles.get(c, c)} for c in used],
-        }
 
 
 def find_segment(lot: LotInput, catalogue: Catalogue, default: str) -> tuple[str, str]:
@@ -625,5 +577,4 @@ def estimate(
         retail_value_usd=(
             None if lot.est_retail_value is None else cents(Decimal(str(lot.est_retail_value)))
         ),
-        source_titles={code: source.title for code, source in catalogue.sources.items()},
     )

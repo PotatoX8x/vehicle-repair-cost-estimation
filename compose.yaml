@@ -124,6 +124,7 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Photos through the cost estimate, with the vision models loaded
   worker:
     build:
       context: .
@@ -131,8 +132,6 @@ services:
     image: vrce-worker
     environment:
       <<: *app-env
-      # Only the worker calls the language model
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ./src:/app/src:ro
@@ -144,6 +143,38 @@ services:
       redis:
         condition: service_healthy
       seaweedfs:
+        condition: service_started
+      mlflow:
+        condition: service_started
+    restart: unless-stopped
+
+  # The recommendation, from the language model, and the hourly purge of
+  # expired data. Same image as the worker, but it loads no vision model, so a
+  # slow model call never holds up the next car's photos. One instance only:
+  # it also runs the purge schedule
+  advisor:
+    image: vrce-worker
+    command:
+      - celery
+      - -A
+      - src.worker.advice_app
+      - worker
+      - -Q
+      - advice
+      - -B
+      - --schedule=/tmp/celerybeat-schedule
+      - --loglevel=info
+      - --pool=solo
+    environment:
+      <<: *app-env
+      # Only this worker calls the language model
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ./src:/app/src:ro
+      - ./settings.yaml:/app/settings.yaml:ro
+    depends_on:
+      worker:
         condition: service_started
       mlflow:
         condition: service_started

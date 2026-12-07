@@ -1,13 +1,19 @@
-"""How the API hands an assessment to the worker."""
+"""How work is handed between processes: the API to the vision worker, and
+the vision worker to the advice worker."""
 
 import uuid
 from typing import Protocol
 
 from celery import Celery
 
-# Task name shared by the API (sender) and the worker (consumer). Sending by
-# name means the API never imports the worker module, and with it torch
+# Task names shared by sender and consumer. Sending by name means the API never
+# imports a worker module, and with it torch
 RUN_ASSESSMENT_TASK = "assessments.run"
+ADVISE_TASK = "assessments.advise"
+PURGE_TASK = "maintenance.purge"
+
+# Consumed by the advice worker; the vision worker takes Celery's default queue
+ADVICE_QUEUE = "advice"
 
 
 class JobQueue(Protocol):
@@ -29,16 +35,21 @@ def make_celery(broker_url: str) -> Celery:
         task_acks_late=True,
         worker_prefetch_multiplier=1,
         broker_connection_retry_on_startup=True,
+        task_routes={
+            ADVISE_TASK: {"queue": ADVICE_QUEUE},
+            PURGE_TASK: {"queue": ADVICE_QUEUE},
+        },
     )
     return app
 
 
 class CeleryJobQueue:
-    def __init__(self, broker_url: str) -> None:
+    def __init__(self, broker_url: str, task: str = RUN_ASSESSMENT_TASK) -> None:
         self._celery = make_celery(broker_url)
+        self._task = task
 
     def enqueue(self, assessment_id: uuid.UUID) -> None:
-        self._celery.send_task(RUN_ASSESSMENT_TASK, args=[str(assessment_id)])
+        self._celery.send_task(self._task, args=[str(assessment_id)])
 
     def ping(self, timeout: float = 3.0) -> None:
         with self._celery.connection_for_write() as connection:

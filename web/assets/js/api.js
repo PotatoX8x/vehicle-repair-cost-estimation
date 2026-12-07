@@ -1,5 +1,8 @@
 // Thin fetch wrapper: JSON in, JSON out, readable Error messages
 
+// Thrown on 401, so the app can show the sign-in view
+export class SignInRequired extends Error {}
+
 function describe(detail) {
   if (Array.isArray(detail)) {
     // FastAPI / pydantic validation errors
@@ -16,6 +19,7 @@ export async function apiFetch(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers });
 
   if (!res.ok) {
+    if (res.status === 401 && !opts.signingIn) throw new SignInRequired('Sign in first.');
     if (res.status === 429) throw new Error('Rate limit reached. Try again shortly.');
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(describe(err.detail));
@@ -24,10 +28,19 @@ export async function apiFetch(path, opts = {}) {
   return res.json();
 }
 
+function credentials(path, email, password) {
+  return apiFetch(path, { method: 'POST', body: JSON.stringify({ email, password }), signingIn: true });
+}
+
 export const api = {
+  me: () => apiFetch('/api/v1/auth/me'),
+  login: (email, password) => credentials('/api/v1/auth/login', email, password),
+  register: (email, password) => credentials('/api/v1/auth/register', email, password),
+  logout: () => apiFetch('/api/v1/auth/logout', { method: 'POST' }),
   reference: () => apiFetch('/api/v1/reference'),
   list: () => apiFetch('/api/v1/assessments?limit=50'),
   get: (id) => apiFetch(`/api/v1/assessments/${id}`),
+  remove: (id) => apiFetch(`/api/v1/assessments/${id}`, { method: 'DELETE' }),
   create: (files, lot) => {
     const form = new FormData();
     for (const file of files) form.append('photos', file, file.name);

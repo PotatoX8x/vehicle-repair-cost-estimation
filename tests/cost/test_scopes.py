@@ -206,10 +206,10 @@ def test_lines_report_their_scope_variants_and_lead_time():
     )
     lot = LotInput(make="Mercedes-Benz", model="A-Class", year=2021)
 
-    out = estimate([damaged("Door", "Crack")], lot, catalogue).to_dict()["lines"][0]
+    (line,) = estimate([damaged("Door", "Crack")], lot, catalogue).lines
 
-    assert out["scope"] == {"code": "a-class", "name": "A-Class 2018-2025"}
-    assert (out["variants"], out["lead_time_days"]) == (["AMG"], 10)
+    assert (line.scope.code, line.scope.name) == ("a-class", "A-Class 2018-2025")
+    assert (line.variants, line.lead_time_days) == (["AMG"], 10)
 
 
 @pytest.mark.parametrize(

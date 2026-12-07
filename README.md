@@ -8,23 +8,30 @@ an LLM recommendation.
 ## Architecture
 
 ```
-browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, stage results, cost catalogue
+browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments, photos, stage results,
+             │       │                         cost estimates, cost catalogue
              │       └──────► SeaweedFS (S3)  photo files
              └─► Redis (Celery) ──► worker ──► vehicle, part, orientation and damage models,
-                                                repair cost, recommendation (LLM)
+                                     │          repair cost
+                                     └─► advisor ──► recommendation (LLM), hourly purge
 ```
 
 - **API** (`src/api`) validates uploads, stores photos, records the assessment,
   queues it and serves results. It imports no ML libraries (a test enforces
-  this), so its image installs only the `api` dependency group.
+  this), so its image installs only the `api` dependency group. Every
+  assessment belongs to the account that made it (see [Accounts](#accounts)).
 - **Worker** (`src/worker`, `src/pipeline`) runs the stages in order and commits
   progress after each one, so the UI can show it live. On every photo it first
   picks the subject vehicle (the large, central one) with an off-the-shelf COCO
   model; the part and damage models only look at that vehicle, so cars parked
   around it are ignored, and a car small in the frame is cropped and seen at a
-  higher resolution.
-- **UI** (`web/`) is plain JS served by the API: new assessment form, result page
-  with part overlays and the repair cost, history.
+  higher resolution. After the cost estimate it queues the assessment for the
+  advisor.
+- **Advisor** (`src/worker/advice_app.py`) writes the recommendation, so a slow
+  language model never holds up the next car's photos, and once an hour deletes
+  expired data. It runs on the worker's image but loads no vision model.
+- **UI** (`web/`) is plain JS served by the API: sign-in, new assessment form,
+  result page with part overlays and the repair cost, history.
 - **Database** schema is managed by Alembic migrations (`src/db/migrations`).
 
 ## Run with Docker
@@ -77,13 +84,33 @@ python -m src.cost seed
 
 uvicorn --factory src.api.app:create_app --reload
 celery -A src.worker.celery_app worker --loglevel=info --pool=solo
+celery -A src.worker.advice_app worker -Q advice --loglevel=info --pool=solo
 ```
+
+The advisor's hourly purge needs `-B` as well, which Celery does not support on
+Windows; under Docker it is on.
 
 A change to the models in `src/db` needs a migration:
 
 ```bash
 alembic -c pyproject.toml revision --autogenerate -m "What changed"
 ```
+
+## Accounts
+
+Everything but the health check, the reference lists and signing in needs an
+account: an email and a password of at least 8 characters, created on the
+sign-in page. Passwords are hashed with scrypt from the Python standard
+library. Signing in sets an HttpOnly cookie holding a random token; the
+database keeps only the token's SHA-256, and signing out deletes it. Each user
+sees, and may delete, only their own assessments; anyone else's answer as not
+found. The `auth` block in `settings.yaml` sets how long a session lasts, the
+scrypt cost and whether the cookie is HTTPS-only (turn that on when the site is
+served over HTTPS).
+
+Assessments are kept for the days `retention.days` gives (30): the advisor
+deletes older ones every hour, photo files included, along with expired
+sessions. Deleting an assessment from its page does the same at once.
 
 ## Repair cost
 
@@ -171,8 +198,10 @@ premium prices for everything else.
   same car are left as they are. A price's **lead time** says how long the
   part takes to arrive.
 
-Each estimate is also stored as rows (`cost_estimates`, `cost_lines`) with the
-amounts copied, so later price changes never alter it.
+Each estimate is stored as rows (`cost_estimates`, `cost_lines`) with the
+amounts copied, so later price changes never alter it. The rows are the only
+copy: the API and the recommendation read the estimate from them
+(`src/cost/records.py`).
 
 The catalogue is loaded from one CSV file per table in `costs/seed/`. Rows refer
 to each other by code, and every amount cites a row of `price_sources.csv`.

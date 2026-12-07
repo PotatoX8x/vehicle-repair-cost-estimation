@@ -10,7 +10,7 @@ import re
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class TitleType(StrEnum):
@@ -61,6 +61,21 @@ class OdometerUnit(StrEnum):
     KILOMETRES = "km"
 
 
+class FuelType(StrEnum):
+    PETROL = "petrol"
+    DIESEL = "diesel"
+    HYBRID = "hybrid"
+    PLUG_IN_HYBRID = "plug_in_hybrid"
+    ELECTRIC = "electric"
+    OTHER = "other"
+    UNKNOWN = "unknown"
+
+
+# Which powertrain figures a fuel type takes; the lot form reads them from GET /reference
+NO_ENGINE_FUELS = {FuelType.ELECTRIC}
+BATTERY_FUELS = {FuelType.PLUG_IN_HYBRID, FuelType.ELECTRIC}
+
+
 class Auction(StrEnum):
     COPART = "copart"
     IAAI = "iaai"
@@ -74,6 +89,7 @@ _LABEL_OVERRIDES = {
     "certificate_of_destruction": "Certificate of destruction",
     "bill_of_sale": "Bill of sale only",
     "not_actual": "Not actual",
+    "plug_in_hybrid": "Plug-in hybrid",
     "mi": "miles",
     "km": "km",
     "copart": "Copart",
@@ -130,6 +146,16 @@ class LotInput(BaseModel):
     make: str | None = Field(default=None, max_length=40)
     model: str | None = Field(default=None, max_length=60)
     trim: str | None = Field(default=None, max_length=60)
+    fuel_type: FuelType = FuelType.UNKNOWN
+    engine_volume: float | None = Field(
+        default=None, ge=0.5, le=10, description="Litres; not for an electric car."
+    )
+    battery_kwh: float | None = Field(
+        default=None,
+        ge=1,
+        le=300,
+        description="Traction battery; electric and plug-in hybrid only.",
+    )
 
     odometer: int | None = Field(default=None, ge=0, le=2_000_000)
     odometer_unit: OdometerUnit = OdometerUnit.MILES
@@ -172,6 +198,14 @@ class LotInput(BaseModel):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def _powertrain_fits_fuel(self) -> "LotInput":
+        if self.engine_volume is not None and self.fuel_type in NO_ENGINE_FUELS:
+            raise ValueError("An electric car has no engine volume.")
+        if self.battery_kwh is not None and self.fuel_type not in BATTERY_FUELS:
+            raise ValueError("Battery capacity is for an electric car or a plug-in hybrid.")
+        return self
 
     def title(self) -> str:
         """Short vehicle name such as ``2019 Toyota Camry SE``, or ``""``."""
