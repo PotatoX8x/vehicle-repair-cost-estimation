@@ -33,6 +33,33 @@ cost:
   # Damage detected with less confidence counts towards the high total only
   min_confidence: 0.5
 
+# MLflow traces of the worker's runs: a trace per assessment, a span per stage,
+# the recommendation with its model calls (messages, tokens, cost) and checks.
+# UI at http://localhost:5000. Remove the block to trace nothing
+tracing:
+  tracking_uri: ${MLFLOW_TRACKING_URI:-http://127.0.0.1:5000}
+  experiment: assessments
+
+# Language models, one block per task. provider: a provider registered in
+# src/llm; price: US dollars per million tokens, for the spend
+# record; retry: exponential backoff for rate limits, overloads, server errors
+# and timeouts, whatever the provider; the other keys go to the provider.
+# Remove a task's block and the task falls back to its template
+llm:
+  # The recommendation on whether to bid
+  advice:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    max_tokens: 16000
+    effort: high
+    # A declined request is re-run on another model, chosen by the API
+    fallbacks: default
+    timeout: 120
+    # Requests in all; waits drawn up to 1, 2, 4... s, or what the API asks, at most 30 s
+    retry: {attempts: 3, base_delay: 1, max_delay: 30}
+    price: {input: 2.0, output: 10.0}
+
 vision:
   # Subject vehicle: an off-the-shelf COCO model finds every vehicle, the large
   # and central one is cropped and the part and damage models only look at it

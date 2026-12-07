@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from src.core import tracing
 from src.db.models import Assessment
 from src.domain.lot import LotInput
 from src.domain.status import STAGE_NAMES, AssessmentStatus, StageStatus
@@ -39,15 +40,31 @@ class PipelineRunner:
         if ctx is None:
             return
 
+        # One trace per run, a span per stage (src.core.tracing)
+        inputs = {
+            "assessment_id": str(assessment_id),
+            "lot": ctx.lot.model_dump(mode="json", exclude_none=True),
+            "photos": len(ctx.photos),
+        }
+        with tracing.span("assessment", "CHAIN", inputs=inputs) as trace:
+            tracing.tag_trace({"assessment_id": str(assessment_id)})
+            status = self._run_stages(assessment_id, ctx)
+            trace.set_outputs({"status": status.value})
+
+    def _run_stages(self, assessment_id: uuid.UUID, ctx: PipelineContext) -> AssessmentStatus:
         for index, stage in enumerate(self._stages):
             self._update(assessment_id, stage=(stage.name, StageStatus.RUNNING))
             try:
-                output = stage.run(ctx)
+                with tracing.span(stage.name, "TASK") as step:
+                    output = stage.run(ctx)
+                    # Nested, as MLflow takes a top-level "model" key (the car's
+                    # model in the vehicle stage) for the LLM model of the span
+                    step.set_outputs({stage.name: tracing.preview(output)})
             except Exception as exc:
                 logger.exception("Assessment %s failed at stage %s", assessment_id, stage.name)
                 skipped = [later.name for later in self._stages[index + 1:]]
                 self._fail(assessment_id, stage.name, skipped, f"{stage.name}: {exc}")
-                return
+                return AssessmentStatus.FAILED
             ctx.results[stage.name] = output
             self._update(
                 assessment_id, stage=(stage.name, StageStatus.DONE), result=(stage.name, output)
@@ -55,6 +72,7 @@ class PipelineRunner:
 
         self._update(assessment_id, status=AssessmentStatus.DONE)
         logger.info("Assessment %s done", assessment_id)
+        return AssessmentStatus.DONE
 
     def _start(self, assessment_id: uuid.UUID) -> PipelineContext | None:
         with self._sessions() as session:

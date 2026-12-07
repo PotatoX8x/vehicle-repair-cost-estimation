@@ -11,7 +11,7 @@ an LLM recommendation.
 browser ──► API (FastAPI) ──► PostgreSQL      assessments, photos, stage results, cost catalogue
              │       └──────► SeaweedFS (S3)  photo files
              └─► Redis (Celery) ──► worker ──► vehicle, part, orientation and damage models,
-                                                repair cost, later the LLM
+                                                repair cost, recommendation (LLM)
 ```
 
 - **API** (`src/api`) validates uploads, stores photos, records the assessment,
@@ -50,8 +50,9 @@ Before the API and the worker start, the `migrate` service brings the database
 schema up to date and makes the cost catalogue equal the files in
 `costs/seed/`.
 
-Open http://localhost:8000. The API docs are at http://localhost:8000/docs and the
-SeaweedFS file browser at http://localhost:8888.
+Open http://localhost:8000. The API docs are at http://localhost:8000/docs, the
+SeaweedFS file browser at http://localhost:8888 and the MLflow traces at
+http://localhost:5000.
 
 The worker runs on CPU by default. For an NVIDIA GPU:
 
@@ -194,6 +195,43 @@ remains. Other trims ("amg line" and "night edition") are allowed; for a car
 whose trim names both, a row both scopes have is taken from the first by
 code, and the line says so. The
 prices in `costs/seed/` are placeholders.
+
+## Recommendation
+
+The last stage says whether the lot is worth bidding on: a verdict
+(reasonable, caution, avoid), reasons, risks, registration notes, likely
+hidden damage and a checklist before bidding. A language model writes it from
+the service's own results: the lot details, the damage found, the repair
+estimate and the rules that apply to the lot. The lot description goes in separately, marked as data, and the VIN,
+lot number and link are not sent. The model explains but does not price. An
+answer that holds a number the facts do not, or a registration note citing a
+rule it was not given, is rejected and asked for once more. If no acceptable
+answer comes, or no model is set up, the card shows a template summary of the
+numbers and the title and registration rules, with no verdict.
+
+The rules live in `costs/seed/advice_rules.csv` and load with the catalogue
+(`python -m src.cost seed`). Each rule belongs to the country the car is
+registered in and has a topic: what a US title means, what registration needs,
+how customs are charged, or what a lot flag warns of. A rule applies to every
+lot of its country, or only when a lot field takes one of its values
+(`title_type` = `junk|parts_only`, `damage` = `water_flood`; the same
+conditions as hidden allowances, plus `odometer_status`). Each rule has its
+source and the date it was last checked against it. The recommendation stores
+the rules it was given, and the card links each registration note to its
+source.
+
+## Tracing
+
+The worker sends an MLflow trace of every assessment to the `mlflow` service
+(experiment `assessments`, UI at http://localhost:5000). The trace has a span
+per stage. Under the recommendation it shows each model call with the messages
+sent, the answer, the tokens used and the cost, followed by the grounding check
+that accepted or rejected it. Traces are tagged with the assessment id. Large
+stage outputs appear as their keys and size only; the full results stay in
+the database. Traces are sent in the background, so if the tracking server is
+down, the traces are lost but the assessments still complete. The `tracing`
+block in `settings.yaml` sets the server and the experiment; remove it to turn
+tracing off.
 
 ## Train models
 

@@ -1,4 +1,5 @@
-"""The cost catalogue: prices, labour, repair rules and allowances, in US dollars.
+"""The cost catalogue: prices, labour, repair rules and allowances, in US
+dollars, and the rules the recommendation relies on.
 
 Rows are loaded from CSV (:mod:`src.cost.seed`). Every amount cites a
 ``price_sources`` row. Rows that change over time carry ``valid_from``: an
@@ -33,6 +34,10 @@ ACTIONS = ("refinish", "repair_light", "repair_heavy", "replace")
 WORK = ("body", "paint")
 # Lot fields an allowance can depend on; "damage" is the primary or secondary damage
 CONDITIONS = ("damage", "airbags_deployed", "run_and_drive", "keys_present", "title_type")
+RULE_CONDITIONS = (*CONDITIONS, "odometer_status")
+# title: what a US title means; registration: what registering the car needs;
+# customs: what clearing it costs; warning: a risk a lot flag points to
+TOPICS = ("title", "registration", "customs", "warning")
 Share = Numeric(5, 4)
 
 
@@ -279,6 +284,37 @@ class HiddenAllowance(Base):
     description: Mapped[str] = mapped_column(Text)
     source_id: Mapped[int] = mapped_column(ForeignKey("price_sources.id"))
     valid_from: Mapped[date] = mapped_column(Date)
+
+
+class AdviceRule(Base):
+    """A fact the recommendation may rely on: what a title means, what
+    registration needs, how customs are charged, what a lot flag warns of.
+
+    Applies to lots registered in ``country`` whose ``condition`` field takes
+    one of the ``value`` alternatives ("|" between them), or to all of them
+    when there is no condition. The language model is given the text and
+    cites the rule by its code.
+    """
+
+    __tablename__ = "advice_rules"
+    __table_args__ = (
+        _one_of("condition", RULE_CONDITIONS, "condition"),
+        _one_of("topic", TOPICS, "topic"),
+        CheckConstraint("(condition IS NULL) = (value IS NULL)", name="condition_value"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    # ISO 3166 code of the country the car is registered in
+    country: Mapped[str] = mapped_column(String(2), index=True)
+    topic: Mapped[str] = mapped_column(String(16))
+    condition: Mapped[str | None] = mapped_column(String(32))
+    value: Mapped[str | None] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text)
+    source_title: Mapped[str] = mapped_column(String(200))
+    source_url: Mapped[str] = mapped_column(String(500))
+    # When the text was last checked against the source
+    verified_on: Mapped[date] = mapped_column(Date)
 
 
 class ExchangeRate(Base):

@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 from sqlalchemy.orm import Session, sessionmaker
 
+from src.advice.advisor import Advisor
 from src.cost.catalogue import load_catalogue
 from src.cost.engine import estimate
 from src.cost.rates import fetch_nbu_rate, usd_rate
@@ -230,13 +231,18 @@ class CostStage:
 
 
 class AdviceStage:
-    """LLM recommendation grounded in the numbers and the rule base."""
+    """Recommendation on whether to bid, written from the results of the stages before.
+
+    Parameters
+    ----------
+    advisor : Advisor, optional
+        Writes it; without one, the template sums up the numbers.
+    """
 
     name = "advice"
 
+    def __init__(self, advisor: Advisor | None = None) -> None:
+        self._advisor = advisor or Advisor(None)
+
     def run(self, ctx: PipelineContext) -> dict[str, Any]:
-        return {
-            "stub": True,
-            "note": "The LLM advisor is not implemented yet.",
-            "verdict": None,
-        }
+        return self._advisor.advise(ctx.lot, ctx.results)

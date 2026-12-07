@@ -357,7 +357,7 @@ function drawResult(state) {
     drawViewer(state),
     h('div', { class: 'cards' },
       damageCard(data, busy),
-      stageCard('Recommendation', data, 'advice', busy)),
+      adviceCard(data, busy)),
     costCard(data, busy),
     drawFacts(data.lot),
   ].filter(Boolean));
@@ -649,6 +649,50 @@ function damageCard(data, busy) {
         h('span', { class: 'swatch is-damage', style: `background:${damageColor(d.type)}` }),
         `${d.type} ${Math.round(d.confidence * 100)}%`))))));
   return h('section', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Damage'), body);
+}
+
+const VERDICTS = {
+  reasonable: { text: 'Reasonable to bid', tone: 'is-ok' },
+  caution: { text: 'Bid with caution', tone: 'is-warn' },
+  avoid: { text: 'Best avoided', tone: 'is-bad' },
+};
+
+function adviceList(title, items, render = (item) => item) {
+  if (!items?.length) return null;
+  return h('div', {},
+    h('h3', { class: 'list-title' }, title),
+    h('ul', { class: 'advice-list' }, items.map((item) => h('li', {}, render(item)))));
+}
+
+function adviceCard(data, busy) {
+  const result = data.results.advice;
+  if (!result || result.stub) return stageCard('Recommendation', data, 'advice', busy);
+
+  const verdict = VERDICTS[result.verdict];
+  const given = result.rules || [];
+  const rules = Object.fromEntries(given.map((rule) => [rule.id, rule]));
+
+  return h('section', { class: 'panel' },
+    h('h2', { class: 'panel-title' }, 'Recommendation'),
+    verdict ? h('div', { class: `verdict ${verdict.tone}` }, verdict.text,
+      result.confidence ? h('span', { class: 'verdict-confidence' }, `${result.confidence} confidence`) : null) : null,
+    result.note ? h('p', { class: 'stub-note' }, result.note) : null,
+    h('p', { class: 'advice-summary' }, result.summary),
+    adviceList('Reasons', result.reasons),
+    adviceList('Risks', result.risks, (r) => [h('span', { class: `severity is-${r.severity}` }, r.severity), ` ${r.risk}`]),
+    adviceList('Registration', result.registration_notes, (n) => [n.note, ' ', ruleLink(rules[n.rule_id], n.rule_id)]),
+    adviceList('Likely hidden damage', result.likely_hidden_damage),
+    adviceList('Check before bidding', result.checklist_before_bidding),
+    given.length ? h('details', { class: 'advice-rules' },
+      h('summary', {}, `Rules given (${given.length})`),
+      h('ul', { class: 'advice-list' }, given.map((rule) => h('li', {}, rule.text, ' ', ruleLink(rule, rule.id))))) : null);
+}
+
+function ruleLink(rule, id) {
+  if (!rule) return h('span', { class: 'muted' }, `(${id})`);
+  return h('span', { class: 'muted' }, '(',
+    h('a', { href: rule.source_url, target: '_blank', rel: 'noopener noreferrer', title: rule.source }, rule.id),
+    `, checked ${rule.verified_on})`);
 }
 
 const ACTIONS = {

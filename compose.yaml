@@ -54,6 +54,24 @@ services:
       - "127.0.0.1:9333:9333"
     restart: unless-stopped
 
+  # Traces of the worker's runs: http://localhost:5000. The worker reaches it
+  # as mlflow:5000, so that host is allowed besides the local ones
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --backend-store-uri=sqlite:////mlflow/mlflow.db
+      - --artifacts-destination=/mlflow/artifacts
+      - --allowed-hosts=mlflow:5000,localhost:5000,127.0.0.1:5000
+    volumes:
+      - mlflow:/mlflow
+    ports:
+      - "127.0.0.1:5000:5000"
+    restart: unless-stopped
+
   # Brings the schema up to date and makes the catalogue equal costs/seed (rows
   # the files drop are deleted), then exits; the API and the worker wait for it
   migrate:
@@ -108,7 +126,11 @@ services:
       context: .
       dockerfile: docker/worker.Dockerfile
     image: vrce-worker
-    environment: *app-env
+    environment:
+      <<: *app-env
+      # Only the worker calls the language model
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ./src:/app/src:ro
       - ./settings.yaml:/app/settings.yaml:ro
@@ -120,8 +142,11 @@ services:
         condition: service_healthy
       seaweedfs:
         condition: service_started
+      mlflow:
+        condition: service_started
     restart: unless-stopped
 
 volumes:
   pgdata:
   seaweed:
+  mlflow:

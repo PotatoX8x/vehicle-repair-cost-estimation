@@ -128,6 +128,10 @@ def build_part_analyzer(vision: dict):
 
 def build_worker_services(config: dict) -> WorkerServices:
     # Imported here so the API process never pulls in OpenCV-heavy stage code
+    from src.advice.advisor import Advisor
+    from src.advice.rules import RuleBase
+    from src.core.tracing import setup_tracing
+    from src.llm import build_llm
     from src.pipeline.stages import (
         AdviceStage,
         CostStage,
@@ -139,6 +143,7 @@ def build_worker_services(config: dict) -> WorkerServices:
     engine = make_engine(config["database"]["url"])
     session_factory = make_session_factory(engine)
     file_store = build_file_store(config)
+    setup_tracing(config.get("tracing"))
 
     vision = config["vision"]
     damage = vision.get("damage")
@@ -158,7 +163,9 @@ def build_worker_services(config: dict) -> WorkerServices:
             default_segment=cost.get("default_segment", "mid"),
             min_confidence=float(cost.get("min_confidence", 0.5)),
         ),
-        AdviceStage(),
+        AdviceStage(
+            Advisor(build_llm((config.get("llm") or {}).get("advice")), RuleBase(session_factory))
+        ),
     ]
     return WorkerServices(
         config=config,

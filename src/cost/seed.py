@@ -35,18 +35,19 @@ from sqlalchemy.orm import Session
 
 from src.cost.catalogue import alternatives
 from src.db import catalogue as tables
-from src.domain.lot import DamageZone, TitleType
+from src.domain.lot import DamageZone, OdometerStatus, TitleType
 
 Usd = Decimal
 Share = Decimal
 
-# The values each allowance condition can take, as the lot gives them
+# The values each allowance or rule condition can take, as the lot gives them
 CONDITION_VALUES: dict[str, set[str]] = {
     "damage": {zone.value for zone in DamageZone},
     "title_type": {title.value for title in TitleType},
     "airbags_deployed": {"true", "false"},
     "run_and_drive": {"true", "false"},
     "keys_present": {"true", "false"},
+    "odometer_status": {status.value for status in OdometerStatus},
 }
 
 
@@ -217,6 +218,36 @@ class AllowanceRow(_Range):
         return self
 
 
+class AdviceRuleRow(_Row):
+    code: str = Field(max_length=64)
+    country: str = Field(pattern=r"^[A-Z]{2}$")
+    topic: Literal[*tables.TOPICS]
+    condition: Literal[*tables.RULE_CONDITIONS] | None = None
+    # Alternatives separated by "|"
+    value: str | None = Field(default=None, max_length=200)
+    text: str
+    source_title: str = Field(max_length=200)
+    source_url: str = Field(max_length=500, pattern=r"^https?://")
+    verified_on: date
+
+    @model_validator(mode="after")
+    def _known_values(self):
+        if (self.condition is None) != (self.value is None):
+            raise ValueError("a condition needs a value, and a value a condition")
+        if self.condition is None:
+            return self
+        allowed = CONDITION_VALUES[self.condition]
+        values = [v.strip() for v in self.value.split("|")]
+        unknown = [v for v in values if v not in allowed]
+        if unknown:
+            raise ValueError(
+                f"value '{'|'.join(unknown)}' never matches {self.condition}; "
+                f"use {', '.join(sorted(allowed))}"
+            )
+        self.value = "|".join(values)
+        return self
+
+
 @dataclass(frozen=True)
 class TableSpec:
     """How one CSV file maps onto one table."""
@@ -273,6 +304,7 @@ TABLES: dict[str, TableSpec] = {
         ("code", "scope", "valid_from"),
         {**SCOPE, **SOURCE},
     ),
+    "advice_rules": TableSpec(tables.AdviceRule, AdviceRuleRow, ("code",)),
 }
 
 

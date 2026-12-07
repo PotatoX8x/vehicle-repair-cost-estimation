@@ -510,7 +510,9 @@ def settle_alike(
     return settled
 
 
-def _lot_values(lot: LotInput, condition: str) -> set[str]:
+def lot_values(lot: LotInput, condition: str) -> set[str]:
+    """The values of a lot field as catalogue conditions name them; ``damage`` is the
+    primary and the secondary damage."""
     if condition == "damage":
         return {z.value for z in (lot.primary_damage, lot.secondary_damage) if z is not None}
     value = getattr(lot, condition, None)
@@ -529,7 +531,7 @@ def allowances_for(lot: LotInput, catalogue: Catalogue, vehicle: Vehicle) -> lis
     """
     by_code: dict[str, list[Allowance]] = {}
     for allowance in catalogue.allowances:
-        if allowance.value.lower() in _lot_values(lot, allowance.condition):
+        if allowance.value.lower() in lot_values(lot, allowance.condition):
             by_code.setdefault(allowance.code, []).append(allowance)
     lines = []
     for code in sorted(by_code):
