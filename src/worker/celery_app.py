@@ -14,18 +14,18 @@ time limits. The recommendation is queued for the advice worker
 import uuid
 
 from src.container import build_worker_services
-from src.core.config import load_config
 from src.core.logging import setup_logging
-from src.jobs.queue import RUN_ASSESSMENT_TASK, JobSettings, make_celery
+from src.jobs.queue import RUN_ASSESSMENT_TASK, make_celery
+from src.settings import load_settings
 from src.worker.lazy import lazy
 
-_config = load_config()
-setup_logging(_config.get("logging", {}))
+_settings = load_settings()
+setup_logging(_settings.logging)
 
-app = make_celery(_config["queue"]["broker_url"], JobSettings.from_config(_config))
+app = make_celery(_settings.queue.broker_url, _settings.jobs)
 
 # Built, and the models loaded, on the first job
-get_services = lazy(lambda: build_worker_services(_config))
+get_services = lazy(lambda: build_worker_services(_settings))
 
 
 @app.task(name=RUN_ASSESSMENT_TASK)

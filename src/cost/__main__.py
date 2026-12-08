@@ -4,16 +4,23 @@
     python -m src.cost seed --prune         and delete rows the files do not list
     python -m src.cost seed --if-empty      only into an empty catalogue
     python -m src.cost seed --dir other/
+
+Then checks that the catalogue covers the part kinds and damage types of
+``settings.yaml`` (:mod:`src.cost.coverage`), and exits with an error if not.
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from src.core.config import load_config
+from sqlalchemy import select
+
 from src.core.paths import detect_project_root
+from src.cost.coverage import catalogue_problems
 from src.cost.seed import CatalogueError, catalogue_is_empty, import_directory
+from src.db import catalogue as tables
 from src.db.session import make_engine, make_session_factory
+from src.settings import VisionSettings, load_settings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,11 +38,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    engine = make_engine(load_config()["database"]["url"])
+    settings = load_settings()
+    engine = make_engine(settings.database.url)
     with make_session_factory(engine)() as session:
         if args.if_empty and not catalogue_is_empty(session):
             print("The cost catalogue already has rows; nothing imported")
-            return 0
+            return _check_coverage(session, settings.vision)
         try:
             counts = import_directory(session, args.dir, prune=args.prune)
         except CatalogueError as exc:
@@ -55,7 +63,25 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     if stale:
         print(f"{stale} row(s) are not in the files; run with --prune to delete them")
-    return 0
+    with make_session_factory(engine)() as session:
+        return _check_coverage(session, settings.vision)
+
+
+def _check_coverage(session, vision: VisionSettings) -> int:
+    problems = catalogue_problems(
+        vision,
+        session.scalars(select(tables.PartKind.code)),
+        session.scalars(select(tables.DamageRule.damage).distinct()),
+    )
+    if not problems:
+        return 0
+    print(
+        f"settings.yaml and the cost catalogue disagree, {len(problems)} problem(s):",
+        file=sys.stderr,
+    )
+    for problem in problems:
+        print(f"  {problem}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

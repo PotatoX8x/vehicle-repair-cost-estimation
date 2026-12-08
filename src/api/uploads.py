@@ -18,28 +18,6 @@ ALLOWED_FORMATS = {
 
 
 @dataclass(frozen=True)
-class UploadLimits:
-    """The ``api`` block's limits on one request, which the UI also enforces."""
-
-    max_photos: int = 30
-    max_upload_mb: int = 10
-    max_megapixels: float = 50
-
-    @classmethod
-    def from_config(cls, config: dict) -> "UploadLimits":
-        api = config.get("api", {})
-        return cls(
-            max_photos=int(api.get("max_photos", cls.max_photos)),
-            max_upload_mb=int(api.get("max_upload_mb", cls.max_upload_mb)),
-            max_megapixels=float(api.get("max_megapixels", cls.max_megapixels)),
-        )
-
-    @property
-    def max_bytes(self) -> int:
-        return self.max_upload_mb * 1024 * 1024
-
-
-@dataclass(frozen=True)
 class InspectedImage:
     content_type: str
     extension: str

@@ -1,6 +1,6 @@
 """Damage segmentation, with each damage placed on the part it lies on.
 
-The damage model says *what* is wrong ("Dent") and where in the photo; the
+The damage model says *what* is wrong (``dent``) and where in the photo; the
 part segmentation of the same photo says which panel is there. A damage is
 attached to the part whose mask it overlaps most, measured in pixels inside the
 damage's bounding box, so the cost is proportional to the damage, not the photo.
@@ -14,8 +14,9 @@ from typing import Any
 import cv2
 import numpy as np
 
+from src.domain.parts import part_kind
 from src.vision.frame import Frame, polygon_mask
-from src.vision.orientation import PLACED_BY, image_axes
+from src.vision.orientation import image_axes
 from src.vision.parts import Segmenter
 
 # Share of a damage's own area that must lie on a part for it to be attached
@@ -41,11 +42,6 @@ MIN_WIDTH_SHOWN = 0.35
 # far part of that name showing beside the near one (a far wheel under the
 # car), not a piece of the near part
 SLIVER = 0.1
-
-# Kinds made of separate units the part model finds one by one: the halves
-# of a rear light on the body and the boot lid, a door's glass and the fixed
-# glass behind it
-UNITS = frozenset({"Rear light", "Window", "Headlight"})
 
 
 def _boxes_meet(a, b) -> bool:
@@ -178,7 +174,9 @@ def part_instances(
     counts so when every part of its kind in the photo has its side, as from
     the side, where every light takes the near side's name.
 
-    A part whose kind is made of units (``UNITS``) is measured unit by unit,
+    A part whose kind is made of units (``PartKind.units``: the halves of a
+    rear light on the body and the boot lid, a door's glass and the fixed glass
+    behind it) is measured unit by unit,
     pieces that mostly overlap counting as one unit found twice; any other
     part is measured over all its pieces together.
 
@@ -237,11 +235,12 @@ def part_instances(
     for name, indices in names.items():
         where = _where(parts[indices[0]])
         named = not _missing(where)
-        if "side" not in PLACED_BY.get(where["kind"], ()):
+        kind = part_kind(where["kind"])
+        if "side" not in kind.placed_by:
             groups = [indices]
         else:
             groups = _components(indices, near)
-        if named and "side" in PLACED_BY.get(where["kind"], ()) and where["kind"] not in UNITS:
+        if named and "side" in kind.placed_by and not kind.units:
             groups = _apart_from_slivers(groups, parts, toward.get(where["side"]))
         if named:
             groups = near_first(groups, where["side"])
@@ -251,10 +250,10 @@ def part_instances(
             else:
                 key = name if order == 0 else f"{name}#{order}"
             alone = not named or sides[where["kind"]] == {where["side"]}
-            if where["kind"] in UNITS and alone and not _whole(group, near):
+            if kind.units and alone and not _whole(group, near):
                 several.add(key)
             key_of.update(dict.fromkeys(group, key))
-            if where["kind"] in UNITS:
+            if kind.units:
                 units = _components(group, lambda a, b: _same_piece(parts[a], parts[b]))
             else:
                 units = [group]
@@ -320,7 +319,7 @@ def locate(
         (``polygon``, ``box``, ``label``, ``kind``, ``name``, ``side``,
         ``end``).
     kinds : frozenset[str]
-        Part kinds this damage type belongs to ("Headlight"); empty when any
+        Part kinds this damage type belongs to (``headlight``); empty when any
         part will do.
 
     Returns
@@ -390,8 +389,8 @@ class DamageAnalyzer:
     segmenter : Segmenter
         Loaded damage segmentation model.
     kinds : Mapping[str, Iterable[str]] or None
-        Damage label to the part kinds it belongs to ("Broken lamp" to
-        Headlight and Rear light). Labels left out may lie on any part.
+        Damage type to the part kinds it belongs to (``broken_lamp`` to
+        ``headlight`` and ``rear_light``). Types left out may lie on any part.
     """
 
     def __init__(
@@ -665,7 +664,7 @@ def _mark_alike(entries: list[dict[str, Any]]) -> None:
 
 def _missing(entry: dict[str, Any]) -> list[str]:
     """What the part's name would say that this entry does not: "side", "end"."""
-    return [f for f in PLACED_BY.get(entry.get("kind"), ()) if entry.get(f) is None]
+    return [f for f in part_kind(entry.get("kind")).placed_by if entry.get(f) is None]
 
 
 def _specificity(entry: dict[str, Any]) -> int:

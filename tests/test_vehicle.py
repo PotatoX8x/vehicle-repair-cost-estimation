@@ -115,7 +115,7 @@ def test_frame_keeps_only_detections_mostly_on_the_subject():
 def test_parts_off_the_subject_are_dropped_before_the_pose_fit():
     mask = polygon_mask(square(0, 0, 50, 100), (0, 0), (100, 100))
     frame = Frame(np.zeros((100, 100, 3), np.uint8), origin=(10, 0), mask=mask)
-    segmenter = FakeSegmenter([det("Door", (5, 5, 45, 45)), det("Door", (60, 5, 95, 45))])
+    segmenter = FakeSegmenter([det("door", (5, 5, 45, 45)), det("door", (60, 5, 95, 45))])
 
     out = PartAnalyzer(segmenter).analyze(frame)
 
@@ -133,7 +133,7 @@ def test_the_damage_stage_looks_at_the_frame_the_parts_stage_chose():
     image = np.zeros((1000, 1000, 3), np.uint8)
     ctx, photo = context(image)
     finder = VehicleFinder(FakeSegmenter([det("car", (400, 400, 600, 600))]), ["car"])
-    damage_model = FakeSegmenter([det("Dent", (50, 50, 80, 80))])
+    damage_model = FakeSegmenter([det("dent", (50, 50, 80, 80))])
 
     parts = PartsStage(PartAnalyzer(FakeSegmenter([])), finder).run(ctx)
     ctx.results["parts"] = parts

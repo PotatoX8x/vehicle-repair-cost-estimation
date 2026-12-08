@@ -1,11 +1,9 @@
-from dataclasses import asdict
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 
 from src.api.dependencies import get_services
 from src.api.limiter import limit, limiter
-from src.api.uploads import UploadLimits
 from src.auth import passwords
 from src.container import AppServices
 from src.domain.lot import (
@@ -31,7 +29,7 @@ COUNTRIES = [
 ]
 
 
-def _hex(color: list[int]) -> str:
+def _hex(color: tuple[int, int, int]) -> str:
     red, green, blue = color
     return f"#{red:02x}{green:02x}{blue:02x}"
 
@@ -42,9 +40,9 @@ def reference(
     request: Request, services: Annotated[AppServices, Depends(get_services)]
 ) -> dict[str, Any]:
     """One source of truth for enums and limits, so the UI never hard-codes them."""
-    vision = services.config.get("vision", {})
-    part_classes = (vision.get("parts") or {}).get("classes", [])
-    damage_classes = (vision.get("damage") or {}).get("classes", [])
+    settings = services.settings
+    vision = settings.vision
+    damage_classes = vision.damage.classes if vision.damage else []
     return {
         "title_types": choices(TitleType),
         "damage_zones": choices(DamageZone),
@@ -58,8 +56,11 @@ def reference(
         },
         "countries": COUNTRIES,
         "stages": [{"name": name, "label": label} for name, label in STAGES],
-        "part_colors": {entry["name"]: _hex(entry["color"]) for entry in part_classes},
-        "damage_colors": {entry["name"]: _hex(entry["color"]) for entry in damage_classes},
-        "limits": asdict(UploadLimits.from_config(services.config)),
+        "part_colors": {entry.name: _hex(entry.color) for entry in vision.parts.classes},
+        "damage_types": [
+            {"value": entry.type, "label": entry.name, "color": _hex(entry.color)}
+            for entry in damage_classes
+        ],
+        "limits": settings.api.upload_limits(),
         "password_length": {"min": passwords.MIN_LENGTH, "max": passwords.MAX_LENGTH},
     }

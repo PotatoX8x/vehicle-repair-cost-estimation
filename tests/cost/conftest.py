@@ -53,7 +53,7 @@ def make_catalogue(**overrides) -> Catalogue:
     """Doors (painted) and headlights (not) for a mid-range car, at round numbers."""
     values = dict(
         priced_on=DAY,
-        paintable={"Door": True, "Headlight": False, "Bumper": True},
+        paintable={"door": True, "headlight": False, "bumper": True},
         segments={"mid", "premium"},
         make_segments={
             ("mercedes-benz", None): "premium",
@@ -62,16 +62,16 @@ def make_catalogue(**overrides) -> Catalogue:
         },
         scopes=[MID, PREMIUM],
         prices=[
-            price("Door", 100, 200, "aftermarket"),
-            price("Door", 400, 500),
-            price("Headlight", 300, 300),
+            price("door", 100, 200, "aftermarket"),
+            price("door", 400, 500),
+            price("headlight", 300, 300),
         ],
         times=[
-            time("Door", "replace", 2, 3),
-            time("Door", "repair_light", 1, 2),
-            time("Door", "repair_heavy", 3, 5),
-            time("Door", "refinish", 2, 3),
-            time("Headlight", "replace", 1, 1),
+            time("door", "replace", 2, 3),
+            time("door", "repair_light", 1, 2),
+            time("door", "repair_heavy", 3, 5),
+            time("door", "refinish", 2, 3),
+            time("headlight", "replace", 1, 1),
         ],
         rates=[
             Rate("body", None, usd(20, source="garage")),
@@ -79,13 +79,13 @@ def make_catalogue(**overrides) -> Catalogue:
         ],
         materials=[Material(None, usd(10, source="garage"))],
         rules=[
-            rule("Scratch", "refinish"),
-            rule("Dent", "repair_light", max_share=0.15),
-            rule("Dent", "repair_heavy", min_share=0.15, max_share=0.35),
-            rule("Dent", "replace", min_share=0.35),
-            rule("Dent", "replace", kind="Bumper", min_share=0.2),
-            rule("Crack", "replace"),
-            rule("Broken lamp", "replace"),
+            rule("scratch", "refinish"),
+            rule("dent", "repair_light", max_share=0.15),
+            rule("dent", "repair_heavy", min_share=0.15, max_share=0.35),
+            rule("dent", "replace", min_share=0.35),
+            rule("dent", "replace", kind="bumper", min_share=0.2),
+            rule("crack", "replace"),
+            rule("broken_lamp", "replace"),
         ],
         allowances=[
             Allowance(1, "airbags", "airbags_deployed", "true", None, usd(1000, 2000), "Airbags"),

@@ -1,33 +1,25 @@
+from typing import Literal
+
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-DEFAULT_LIMITS = {
-    # Every API route without a limit of its own, per address. A result page polls
-    # every 1.2 s and loads up to 30 photos, so a user with two tabs open
-    # stays under it
-    "default": "300/minute",
-    "create": "10/minute",
-    # Sign-up and sign-in, per address: slows down password guessing
-    "auth": "10/minute",
-}
+from src.settings import RateLimits
 
-# Filled from the config by create_app; read at request time, so routes can
-# be declared before the configuration is loaded
-_limits: dict[str, str] = dict(DEFAULT_LIMITS)
+# Set by create_app; read at request time, so routes can be declared before
+# the settings are loaded
+_limits = RateLimits()
 
 
-def configure_limits(config: dict) -> None:
-    _limits.clear()
-    _limits.update(DEFAULT_LIMITS)
-    configured = config.get("api", {}).get("rate_limit", {}) or {}
-    _limits.update({name: str(value) for name, value in configured.items()})
+def configure_limits(limits: RateLimits) -> None:
+    global _limits
+    _limits = limits
 
 
-def limit(name: str):
+def limit(name: Literal["default", "create", "auth"]):
     """Callable resolving the named limit, the form slowapi accepts."""
 
     def resolve() -> str:
-        return _limits.get(name, _limits["default"])
+        return getattr(_limits, name)
 
     return resolve
 

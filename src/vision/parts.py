@@ -9,10 +9,9 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from src.domain.parts import part_kind
 from src.vision.frame import Frame
 from src.vision.orientation import (
-    KIND_END,
-    PLACED_BY,
     Orientation,
     Part,
     Silhouette,
@@ -44,11 +43,11 @@ class PartAnalyzer:
     orienter : Orienter or None
         Orientation model. Without one, parts are named from their labels only.
     min_confidence : float
-        Orientations the model is less sure of are not used.
+        Orientations the model is less sure of are not used; 0 uses every one.
     """
 
     def __init__(
-        self, segmenter: Segmenter, orienter: Orienter | None = None, min_confidence: float = 0.5
+        self, segmenter: Segmenter, orienter: Orienter | None = None, min_confidence: float = 0.0
     ) -> None:
         self._segmenter = segmenter
         self._orienter = orienter
@@ -87,7 +86,7 @@ class PartAnalyzer:
                     centre=((d.box[0] + d.box[2]) / 2, (d.box[1] + d.box[3]) / 2),
                     kind=d.kind or d.label,
                     side=d.side,
-                    end=d.end or KIND_END.get(d.kind or d.label),
+                    end=d.end or part_kind(d.kind or d.label).end,
                     size=(d.box[2] - d.box[0], d.box[3] - d.box[1]),
                 )
                 for d in found
@@ -97,6 +96,7 @@ class PartAnalyzer:
         detections = []
         for detection, (side, end, conflict) in zip(found, placed):
             kind = detection.kind or detection.label
+            placed_by = part_kind(kind).placed_by
             detections.append(
                 {
                     "label": detection.label,
@@ -105,12 +105,10 @@ class PartAnalyzer:
                     "polygon": frame.to_stored(detection.polygon),
                     "box": frame.box_to_stored(detection.box),
                     "name": part_name(kind, side, end) or detection.label.lower(),
-                    "side": side if "side" in PLACED_BY.get(kind, ()) else None,
-                    "end": end
-                    if "end" in PLACED_BY.get(kind, ())
-                    else detection.end or KIND_END.get(kind),
+                    "side": side if "side" in placed_by else None,
+                    "end": end if "end" in placed_by else detection.end or part_kind(kind).end,
                     # Only parts named by side or end can contradict the view
-                    "conflict": conflict and kind in PLACED_BY,
+                    "conflict": conflict and bool(placed_by),
                     "cut": frame.at_edge(detection.box),
                 }
             )

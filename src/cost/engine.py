@@ -40,7 +40,9 @@ from src.cost.catalogue import (
 )
 from src.cost.money import cents
 from src.domain.lot import DamageZone, LotInput
+from src.domain.parts import spoken
 from src.domain.repair import SEVERITY, Action
+from src.settings import CostSettings
 
 ACTION_TEXT = {
     Action.REPLACE: "replace",
@@ -51,18 +53,18 @@ ACTION_TEXT = {
 
 # Part kinds that show damage in a lot's damage zone
 ZONE_KINDS = {
-    DamageZone.FRONT_END: {"Hood", "Grille", "Headlight", "Windscreen", "Fender"},
-    DamageZone.REAR_END: {"Trunk", "Rear light", "Rear glass", "Quarter panel"},
+    DamageZone.FRONT_END: {"hood", "grille", "headlight", "windscreen", "fender"},
+    DamageZone.REAR_END: {"trunk", "rear_light", "rear_glass", "quarter_panel"},
     DamageZone.SIDE: {
-        "Door",
-        "Fender",
-        "Quarter panel",
-        "Rocker panel",
-        "Mirror",
-        "Window",
-        "Wheel",
+        "door",
+        "fender",
+        "quarter_panel",
+        "rocker_panel",
+        "mirror",
+        "window",
+        "wheel",
     },
-    DamageZone.ROOF: {"Roof"},
+    DamageZone.ROOF: {"roof"},
 }
 ZONE_ENDS = {DamageZone.FRONT_END: "front", DamageZone.REAR_END: "rear"}
 
@@ -251,7 +253,7 @@ def _part_price(line: Line, kind: str, vehicle: Vehicle, catalogue: Catalogue) -
     if not prices:
         line.complete = False
         line.notes.append(
-            f"No price for a {kind.lower()} for this vehicle; the part may be hard to source"
+            f"No price for a {spoken(kind)} for this vehicle; the part may be hard to source"
         )
         return
     line.parts = (
@@ -280,13 +282,13 @@ def price_action(action: str, kind: str, vehicle: Vehicle, catalogue: Catalogue)
         _part_price(line, kind, vehicle, catalogue)
     if action != "refinish" and _labour(line, kind, action, "body", vehicle, catalogue) is None:
         line.complete = False
-        line.notes.append(f"No {ACTION_TEXT[action]} time or body rate for {kind.lower()}")
+        line.notes.append(f"No {ACTION_TEXT[action]} time or body rate for {spoken(kind)}")
 
     if catalogue.paintable.get(kind, False):
         hours = _labour(line, kind, "refinish", "paint", vehicle, catalogue)
         if hours is None:
             line.complete = False
-            line.notes.append(f"No refinish time or paint rate for {kind.lower()}")
+            line.notes.append(f"No refinish time or paint rate for {spoken(kind)}")
         elif not (materials := _pick(line, catalogue.materials, vehicle)):
             line.complete = False
             line.notes.append("No paint material price")
@@ -297,7 +299,7 @@ def price_action(action: str, kind: str, vehicle: Vehicle, catalogue: Catalogue)
             line.sources.append(price.source)
             line.use_scope(material.scope)
     elif action == "refinish":
-        line.notes.append(f"{kind} is not painted")
+        line.notes.append(f"{spoken(kind).capitalize()} is not painted")
     line.sources = sorted(set(line.sources))
     return line
 
@@ -338,7 +340,7 @@ def price_part(
         share = item.get("share", entry.get("part_share", 0.0))
         rule = match_rule(item["type"], kind, share, catalogue.rules)
         if rule is None:
-            notes.append(f"No rule for {item['type'].lower()} on {kind.lower()}")
+            notes.append(f"No rule for {spoken(item['type'])} on {spoken(kind)}")
         elif chosen is None or SEVERITY[rule.action] > SEVERITY[chosen.action]:
             chosen, cause = rule, item
     if chosen is None or (chosen.action == "refinish" and not catalogue.paintable.get(kind)):
@@ -355,13 +357,13 @@ def price_part(
 
     line = price_action(chosen.action, kind, vehicle, catalogue)
     share = cause.get("share", entry.get("part_share", 0.0))
-    covering = f"{cause['type'].lower()} covering {round(share * 100)}% of the part"
+    covering = f"{spoken(cause['type'])} covering {round(share * 100)}% of the part"
     reason = f"{ACTION_TEXT[chosen.action].capitalize()}: {covering}"
     if chosen.action in ("repair_light", "repair_heavy"):
         alternative = price_action("replace", kind, vehicle, catalogue)
         repair = ACTION_TEXT[chosen.action]
         if alternative.complete and not line.complete:
-            reason = f"Replace: {covering}; a {repair} of a {kind.lower()} cannot be priced"
+            reason = f"Replace: {covering}; a {repair} of a {spoken(kind)} cannot be priced"
             line = alternative
         elif line.complete and alternative.complete and alternative.expected < line.expected:
             reason = f"Replace: {covering}; cheaper than a {repair} (about ${line.expected:,.0f})"
@@ -526,9 +528,7 @@ def estimate(
     damaged_parts: list[dict[str, Any]],
     lot: LotInput,
     catalogue: Catalogue,
-    *,
-    default_segment: str = "mid",
-    min_confidence: float = 0.5,
+    settings: CostSettings | None = None,
 ) -> Estimate:
     """Estimate the repair cost of one vehicle.
 
@@ -543,17 +543,18 @@ def estimate(
         damage zones, airbags and the like pick allowances.
     catalogue : Catalogue
         Prices valid on the day of the estimate.
-    default_segment : str
-        Segment for makes the catalogue does not list.
-    min_confidence : float
-        Damage detected with less confidence counts towards the high total
-        only (see :func:`price_entry`).
+    settings : CostSettings, optional
+        The default segment, and the confidence below which damage counts
+        towards the high total only (see :func:`price_entry`); the
+        ``cost`` block's defaults when omitted.
 
     Returns
     -------
     Estimate
     """
-    segment, basis = find_segment(lot, catalogue, default_segment)
+    settings = settings or CostSettings()
+    min_confidence = settings.min_confidence
+    segment, basis = find_segment(lot, catalogue, settings.default_segment)
     vehicle = Vehicle.of(segment, lot.make, lot.model, lot.year, lot.trim)
     warnings = []
     if catalogue.empty:

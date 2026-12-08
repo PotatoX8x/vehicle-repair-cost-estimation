@@ -49,7 +49,6 @@ export const api = {
   list: () => apiFetch('/api/v1/assessments?limit=50'),
   get: (id) => apiFetch(`/api/v1/assessments/${id}`),
   remove: (id) => apiFetch(`/api/v1/assessments/${id}`, { method: 'DELETE' }),
-  rerun: (id) => apiFetch(`/api/v1/assessments/${id}/rerun`, { method: 'POST' }),
   create: (files, lot) => {
     const form = new FormData();
     for (const file of files) form.append('photos', file, file.name);

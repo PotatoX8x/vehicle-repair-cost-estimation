@@ -12,23 +12,23 @@ Run with::
 import uuid
 
 from src.container import build_advice_services
-from src.core.config import load_config
 from src.core.logging import setup_logging
-from src.jobs.queue import ADVISE_TASK, PURGE_TASK, REAP_TASK, JobSettings, make_celery
+from src.jobs.queue import ADVISE_TASK, PURGE_TASK, REAP_TASK, make_celery
 from src.pipeline.stale import fail_stale
 from src.retention import purge_expired
+from src.settings import load_settings
 from src.worker.lazy import lazy
 
-_config = load_config()
-setup_logging(_config.get("logging", {}))
+_settings = load_settings()
+setup_logging(_settings.logging)
 
-app = make_celery(_config["queue"]["broker_url"], JobSettings.from_config(_config))
+app = make_celery(_settings.queue.broker_url, _settings.jobs)
 app.conf.beat_schedule = {
     "purge": {"task": PURGE_TASK, "schedule": 3600.0},
     "reap": {"task": REAP_TASK, "schedule": 300.0},
 }
 
-get_services = lazy(lambda: build_advice_services(_config))
+get_services = lazy(lambda: build_advice_services(_settings))
 
 
 @app.task(name=ADVISE_TASK)
@@ -39,10 +39,13 @@ def advise(assessment_id: str) -> None:
 @app.task(name=PURGE_TASK)
 def purge() -> None:
     services = get_services()
-    purge_expired(services.session_factory, services.file_store, services.retention_days)
+    retention = services.settings.retention
+    purge_expired(
+        services.session_factory, services.file_store, retention.days if retention else None
+    )
 
 
 @app.task(name=REAP_TASK)
 def reap() -> None:
     services = get_services()
-    fail_stale(services.session_factory, services.jobs.stale_after)
+    fail_stale(services.session_factory, services.settings.jobs.stale_after)

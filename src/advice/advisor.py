@@ -13,10 +13,11 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, get_args
 
 from src.core import tracing
 from src.domain.lot import LotInput
+from src.domain.results import Level, Verdict
 from src.llm import LLMClient, LLMError, LLMReply, LLMRequest
 
 logger = logging.getLogger(__name__)
@@ -27,8 +28,8 @@ PROMPT_VERSION = "advice-5"
 # Rules a template recommendation quotes as its registration notes
 NOTED_TOPICS = ("title", "registration")
 
-VERDICTS = ("reasonable", "caution", "avoid")
-LEVELS = ("low", "medium", "high")
+VERDICTS = get_args(Verdict)
+LEVELS = get_args(Level)
 
 # Small counts ("check both front doors" written as digits) need no source
 FREE_UP_TO = 10

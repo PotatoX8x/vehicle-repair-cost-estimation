@@ -18,9 +18,9 @@ from slowapi.errors import RateLimitExceeded
 from src.api.limiter import configure_limits, limiter
 from src.api.routers import assessments, auth, health, reference
 from src.container import AppServices, build_app_services
-from src.core.config import load_config
 from src.core.logging import setup_logging
 from src.core.paths import detect_project_root
+from src.settings import load_settings
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +35,12 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         ``settings.yaml`` when omitted.
     """
     if services is None:
-        config = load_config()
-        setup_logging(config.get("logging", {}))
-        services = build_app_services(config)
+        settings = load_settings()
+        setup_logging(settings.logging)
+        services = build_app_services(settings)
 
-    api_config = services.config.get("api", {})
-    configure_limits(services.config)
+    api = services.settings.api
+    configure_limits(api.rate_limit)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -50,8 +50,8 @@ def create_app(services: AppServices | None = None) -> FastAPI:
         services.engine.dispose()
 
     app = FastAPI(
-        title=str(api_config.get("title", "Vehicle Repair Cost Estimation API")),
-        version=str(api_config.get("version", "0.1.0")),
+        title=api.title,
+        version=api.version,
         lifespan=lifespan,
     )
     app.state.services = services
@@ -59,12 +59,9 @@ def create_app(services: AppServices | None = None) -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-    origins = api_config.get("allowed_origins", "")
-    if isinstance(origins, str):
-        origins = [origin.strip() for origin in origins.split(",") if origin.strip()]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=origins,
+        allow_origins=api.allowed_origins,
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
     )

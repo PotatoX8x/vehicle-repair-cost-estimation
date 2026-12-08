@@ -1,22 +1,23 @@
 import logging
+from typing import TYPE_CHECKING
 
 from rich.logging import RichHandler
 
+if TYPE_CHECKING:
+    from src.settings import LoggingSettings
 
-def setup_logging(config: dict | None = None) -> None:
+
+def setup_logging(settings: "LoggingSettings") -> None:
     """Replace the root logger's handlers with one ``RichHandler`` set up by the
     ``logging`` block of ``settings.yaml``."""
-    cfg = config or {}
-    level = getattr(logging, str(cfg.get("level", "info")).upper(), logging.INFO)
-
     handler = RichHandler(
-        rich_tracebacks=cfg.get("rich_tracebacks", True),
-        show_time=cfg.get("show_time", True),
-        show_level=cfg.get("show_level", True),
-        show_path=cfg.get("show_path", False),
+        rich_tracebacks=settings.rich_tracebacks,
+        show_time=settings.show_time,
+        show_level=settings.show_level,
+        show_path=settings.show_path,
     )
 
     root = logging.getLogger()
-    root.setLevel(level)
+    root.setLevel(settings.level.upper())
     root.handlers.clear()
     root.addHandler(handler)

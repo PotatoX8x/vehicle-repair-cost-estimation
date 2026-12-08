@@ -13,9 +13,9 @@ def database_url() -> str:
     url = context.config.attributes.get("database_url")
     if url:
         return url
-    from src.core.config import load_config
+    from src.settings import load_settings
 
-    return load_config()["database"]["url"]
+    return load_settings().database.url
 
 
 def run_migrations_offline() -> None:

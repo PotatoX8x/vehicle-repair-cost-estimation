@@ -8,10 +8,11 @@ class VehicleClass:
     Attributes
     ----------
     name : str
-        Label shown to the user.
+        The detections' label: the name shown for a part class, the type
+        code for a damage class.
     kind : str or None
-        The kind of part ("Headlight"), shared by every class of that kind;
-        ``None`` means the same as ``name``.
+        Code of the part's kind (``headlight``), shared by every class of that
+        kind; ``None`` for a class that is not a part.
     side, end : str or None
         Where on the vehicle the class name already places the part
         (``front_left_light`` is left and front).

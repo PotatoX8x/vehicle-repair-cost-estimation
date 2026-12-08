@@ -7,9 +7,10 @@ from PIL import Image
 
 from src.container import AppServices
 from src.db.session import create_tables, make_engine, make_session_factory
+from src.settings import Settings
 from src.storage.file_store import InMemoryFileStore
 
-TEST_CONFIG = {
+TEST_SETTINGS = Settings.model_validate({
     "api": {
         "title": "Test API",
         "version": "9.9.9",
@@ -22,11 +23,22 @@ TEST_CONFIG = {
     },
     # Cheap hashes keep the tests fast
     "auth": {"password_cost": 4},
+    # Replaced by in-memory stand-ins
+    "database": {"url": "sqlite:///:memory:"},
+    "storage": {
+        "endpoint_url": "memory://", "bucket": "test", "access_key": "-", "secret_key": "-"
+    },
+    "queue": {"broker_url": "memory://"},
     "vision": {
-        "parts": {"classes": [{"model": "bumper", "name": "Bumper", "color": [255, 140, 0]}]}
+        "parts": {
+            "weights": "parts.pt",
+            "classes": [
+                {"model": "bumper", "name": "Bumper", "kind": "bumper", "color": [255, 140, 0]}
+            ],
+        }
     },
     "logging": {"level": "warning"},
-}
+})
 
 
 class RecordingQueue:
@@ -49,7 +61,7 @@ def make_services(queue: RecordingQueue | None = None) -> AppServices:
     engine = make_engine("sqlite:///:memory:")
     create_tables(engine)
     return AppServices(
-        config={key: dict(value) for key, value in TEST_CONFIG.items()},
+        settings=TEST_SETTINGS,
         engine=engine,
         session_factory=make_session_factory(engine),
         file_store=InMemoryFileStore(),

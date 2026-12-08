@@ -167,3 +167,81 @@ def test_a_rule_for_the_whole_part_alone_is_kept_by_0004(alembic):
     assert [(float(a), b, c) for a, b, c in rows] == [
         (0.5, None, "repair_heavy"), (0.9999, None, "replace")
     ]
+
+
+def test_0009_turns_labels_into_codes_everywhere_and_back(alembic):
+    import uuid
+    from datetime import date
+
+    from sqlalchemy import text
+
+    from src.db.models import Assessment, CostEstimate, CostLine
+    from src.db.session import make_session_factory
+
+    command, config = alembic
+    command.upgrade(config, "0008")
+    engine = create_engine(URL)
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO part_kinds VALUES ('Rear light', false)"))
+        db.execute(text("INSERT INTO price_sources (id, code, title) VALUES (1, 's', 'S')"))
+        db.execute(text(
+            "INSERT INTO part_prices (part_kind, quality, min_usd, max_usd, source_id, "
+            "valid_from) VALUES ('Rear light', 'oem', 100, 200, 1, '2026-01-01')"
+        ))
+        db.execute(text(
+            "INSERT INTO damage_rules (damage, part_kind, min_share, action) "
+            "VALUES ('Broken lamp', 'Rear light', 0, 'replace')"
+        ))
+    assessment_id = uuid.uuid4()
+    results = {
+        "parts": [{"detections": [{"label": "Rear light", "kind": "Rear light"}]}],
+        "damage": {
+            "photos": [{"detections": [{"label": "Broken lamp", "kind": "Rear light"}]}],
+            "damaged_parts": [{"kind": "Rear light", "damage": [{"type": "Broken lamp"}]}],
+        },
+    }
+    with make_session_factory(engine)() as session:
+        session.add(Assessment(
+            id=assessment_id, status="done", stages={}, lot={}, results=results
+        ))
+        session.flush()
+        session.add(CostEstimate(
+            assessment_id=assessment_id, segment="mid", segment_basis="default", low_usd=0,
+            expected_usd=0, high_usd=0, priced_on=date(2026, 12, 8),
+            lines=[CostLine(
+                position=0, part="rear left light", part_kind="Rear light",
+                damage=["Broken lamp"], action="replace", parts_low_usd=0, parts_high_usd=0,
+                labour_hours_low=0, labour_hours_high=0, labour_low_usd=0, labour_high_usd=0,
+                paint_low_usd=0, paint_high_usd=0, low_usd=0, high_usd=0, reason="r",
+            )],
+        ))
+        session.commit()
+
+    def stored():
+        with engine.connect() as db:
+            return (
+                db.execute(text("SELECT code FROM part_kinds")).scalars().all(),
+                db.execute(text("SELECT part_kind FROM part_prices")).scalar_one(),
+                db.execute(text("SELECT damage, part_kind FROM damage_rules")).one(),
+                db.execute(text("SELECT part_kind, damage FROM cost_lines")).one(),
+                db.execute(text("SELECT results FROM assessments")).scalar_one(),
+            )
+
+    command.upgrade(config, "head")
+    kinds, price, rule, line, upgraded = stored()
+    command.downgrade(config, "0008")
+    restored = stored()
+    engine.dispose()
+
+    assert (kinds, price) == (["rear_light"], "rear_light")
+    assert tuple(rule) == ("broken_lamp", "rear_light")
+    assert tuple(line) == ("rear_light", ["broken_lamp"])
+    assert upgraded["parts"][0]["detections"][0] == {"label": "Rear light", "kind": "rear_light"}
+    assert upgraded["damage"]["photos"][0]["detections"][0] == {
+        "label": "broken_lamp", "kind": "rear_light"
+    }
+    assert upgraded["damage"]["damaged_parts"][0] == {
+        "kind": "rear_light", "damage": [{"type": "broken_lamp"}]
+    }
+    assert restored[4] == results
+    assert tuple(restored[3]) == ("Rear light", ["Broken lamp"])

@@ -3,6 +3,7 @@ import uuid
 from datetime import date
 
 from src.db.models import Assessment, CostEstimate
+from src.domain.results import Advice
 from tests.conftest import RecordingQueue, image_bytes, make_services
 
 
@@ -128,12 +129,28 @@ def test_queue_outage_fails_the_assessment_and_returns_503(client, services):
         assert assessment.status == "failed"
 
 
+ADVICE = Advice(
+    source="llm",
+    verdict="caution",
+    summary="Check the frame.",
+    reasons=[],
+    risks=[],
+    registration_notes=[],
+    likely_hidden_damage=[],
+    checklist_before_bidding=[],
+    confidence="medium",
+    note=None,
+    rules=[],
+    calls=[],
+).model_dump()
+
+
 def test_list_shows_recent_first_with_bid_repair_cost_and_verdict(client, services):
     post(client, [jpeg()], {"make": "Kia", "current_bid": 1250})
     audi = post(client, [jpeg()], {"make": "Audi"}).json()["id"]
     with services.session_factory() as session:
         assessment = session.get(Assessment, uuid.UUID(audi))
-        assessment.results = {"advice": {"verdict": "caution"}}
+        assessment.results = {"advice": ADVICE}
         session.add(CostEstimate(
             assessment_id=assessment.id,
             segment="mid",
@@ -161,7 +178,7 @@ def test_reference_lists_choices_and_stages(client):
     assert body["stages"][0] == {"name": "photos", "label": "Load photos"}
     assert body["part_colors"] == {"Bumper": "#ff8c00"}
     # The test settings have no damage model
-    assert body["damage_colors"] == {}
+    assert body["damage_types"] == []
 
 
 def test_reference_gives_the_upload_limits_of_the_settings(client):
@@ -219,7 +236,7 @@ def finish(services, assessment_id, status="done"):
         assessment = session.get(Assessment, uuid.UUID(assessment_id))
         assessment.status = status
         assessment.stages = {name: "done" for name in assessment.stages}
-        assessment.results = {"advice": {"verdict": "caution"}}
+        assessment.results = {"advice": ADVICE}
         assessment.error = "advice: model down" if status == "failed" else None
         assessment.attempts = 2
         session.add(CostEstimate(
@@ -244,7 +261,8 @@ def test_a_rerun_clears_the_results_and_queues_the_job_again(client, services):
     assert response.json()["status"] == "queued"
     assert services.job_queue.queued == [uuid.UUID(assessment_id)] * 2
     body = client.get(f"/api/v1/assessments/{assessment_id}").json()
-    assert (body["status"], body["error"], body["results"]) == ("queued", None, {})
+    assert (body["status"], body["error"]) == ("queued", None)
+    assert set(body["results"].values()) == {None}
     assert {stage["status"] for stage in body["stages"]} == {"pending"}
     with services.session_factory() as session:
         assert session.query(CostEstimate).count() == 0

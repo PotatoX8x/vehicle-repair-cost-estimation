@@ -10,7 +10,6 @@ import hashlib
 import re
 import secrets
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
@@ -18,30 +17,11 @@ from sqlalchemy.orm import Session
 
 from src.auth.passwords import hash_password, verify_password
 from src.db.models import User, UserSession
+from src.settings import AuthSettings
 
 COOKIE_NAME = "vrce_session"
 
 _EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-
-
-@dataclass(frozen=True)
-class AuthSettings:
-    """The ``auth`` block of ``settings.yaml``."""
-
-    session_days: int = 7
-    # Send the cookie over HTTPS only; off for http://localhost
-    secure_cookie: bool = False
-    # scrypt cost as log2 n; tests lower it to stay fast
-    password_cost: int = 17
-
-    @classmethod
-    def from_config(cls, config: dict) -> "AuthSettings":
-        block = config.get("auth") or {}
-        return cls(
-            session_days=int(block.get("session_days", cls.session_days)),
-            secure_cookie=bool(block.get("secure_cookie", cls.secure_cookie)),
-            password_cost=int(block.get("password_cost", cls.password_cost)),
-        )
 
 
 class AuthError(ValueError):

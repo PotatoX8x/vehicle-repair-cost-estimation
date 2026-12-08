@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from src.api.uploads import UploadLimits, inspect_image
-from src.core.config import load_config
+from src.api.uploads import inspect_image
 from src.domain.lot import LotInput
+from src.settings import load_settings
 
 SAMPLES = Path(__file__).resolve().parents[1] / "data" / "samples"
 MANIFESTS = sorted(SAMPLES.glob("*/lot.json"))
 
-LIMITS = UploadLimits.from_config(load_config())
+LIMITS = load_settings().api
 
 
 def test_there_is_at_least_one_sample():

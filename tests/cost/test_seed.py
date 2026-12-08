@@ -47,15 +47,6 @@ def test_the_repository_seed_imports_and_reimports_unchanged(sessions):
     assert catalogue.sources["placeholder"].title.startswith("Placeholder")
 
 
-def test_every_kind_the_part_model_reports_is_in_the_seed():
-    from src.core.config import load_config
-
-    kinds = {c.get("kind") or c["name"] for c in load_config()["vision"]["parts"]["classes"]}
-    seeded = (SEED / "part_kinds.csv").read_text(encoding="utf-8").splitlines()[1:]
-
-    assert kinds <= {line.split(",")[0] for line in seeded}
-
-
 def test_a_changed_price_updates_the_row_and_a_new_date_adds_one(sessions):
     header = "part_kind,scope,quality,min_usd,max_usd,source,valid_from\n"
     with sessions() as session:
@@ -253,7 +244,7 @@ def test_with_the_shipped_seed_no_damage_a_rule_covers_is_priced_at_zero(session
                 if line.high == 0 and line.reason != "No repair rule applies":
                     free.append((kind, name, share, line.action))
     # A scratched licence plate is left as it is
-    assert {(k, d) for k, d, _, _ in free} == {("License plate", "Scratch")}
+    assert {(k, d) for k, d, _, _ in free} == {("license_plate", "scratch")}
 
 
 def test_a_reference_must_name_a_row_the_imported_file_lists(sessions, tmp_path):
@@ -285,13 +276,33 @@ def test_scopes_written_differently_but_matching_the_same_cars_are_rejected(sess
         import_csv(session, "vehicle_scopes", text)
 
 
-def test_every_damage_name_in_the_rules_is_one_the_damage_model_reports():
-    from src.core.config import load_config
+def test_every_damage_type_in_the_rules_is_one_the_damage_model_reports():
+    from src.settings import load_settings
 
-    names = {c["name"] for c in load_config()["vision"]["damage"]["classes"]}
     rules = (SEED / "damage_rules.csv").read_text(encoding="utf-8").splitlines()[1:]
 
-    assert {line.split(",")[0] for line in rules} <= names
+    assert {line.split(",")[0] for line in rules} <= load_settings().vision.damage_types()
+
+
+def test_the_shipped_settings_and_seed_cover_each_other():
+    from src.cost.coverage import catalogue_problems
+    from src.settings import load_settings
+
+    vision = load_settings().vision
+    kinds = (SEED / "part_kinds.csv").read_text(encoding="utf-8").splitlines()[1:]
+    rules = (SEED / "damage_rules.csv").read_text(encoding="utf-8").splitlines()[1:]
+
+    assert catalogue_problems(
+        vision, {line.split(",")[0] for line in kinds}, {line.split(",")[0] for line in rules}
+    ) == []
+
+
+def test_every_kind_in_the_seed_is_one_the_code_can_place():
+    from src.domain.parts import PART_KINDS
+
+    kinds = (SEED / "part_kinds.csv").read_text(encoding="utf-8").splitlines()[1:]
+
+    assert {line.split(",")[0] for line in kinds} <= PART_KINDS.keys()
 
 
 def test_a_scope_renamed_in_its_file_is_replaced_when_pruning(sessions, tmp_path):

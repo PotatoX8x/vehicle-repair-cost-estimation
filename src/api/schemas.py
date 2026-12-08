@@ -1,11 +1,11 @@
 import uuid
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel, Field
 
 from src.auth import passwords
 from src.domain.lot import LotInput
+from src.domain.results import Results
 
 
 class AssessmentCreated(BaseModel):
@@ -37,7 +37,7 @@ class AssessmentRead(BaseModel):
     lot: LotInput
     stages: list[StageRead]
     photos: list[PhotoRead]
-    results: dict[str, Any] = Field(description="Output of each finished stage, by stage name.")
+    results: Results
 
 
 class AssessmentSummary(BaseModel):

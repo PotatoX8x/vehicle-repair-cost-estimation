@@ -21,6 +21,7 @@ from src.cost.rates import fetch_nbu_rate, kyiv_today, usd_rate
 from src.cost.records import estimate_view, save_estimate
 from src.domain.lot import vin_check_digit_ok
 from src.pipeline.context import LoadedPhoto, PipelineContext
+from src.settings import CostSettings
 from src.storage.file_store import FileStore
 from src.vision.damage import DamageAnalyzer, summarise
 from src.vision.frame import Frame
@@ -176,10 +177,8 @@ class CostStage:
     ----------
     sessions : sessionmaker
         Database sessions; the catalogue and the estimate live in the database.
-    default_segment : str
-        Segment for makes the catalogue does not list.
-    min_confidence : float
-        Damage detected with less confidence counts towards the high total only.
+    settings : CostSettings
+        The ``cost`` block of ``settings.yaml``.
     fetch_rate : callable
         Gets the dollar rate for a day when none is stored.
     today : callable
@@ -193,14 +192,12 @@ class CostStage:
     def __init__(
         self,
         sessions: sessionmaker[Session],
-        default_segment: str = "mid",
-        min_confidence: float = 0.5,
+        settings: CostSettings | None = None,
         fetch_rate: Callable[[date], Any] = fetch_nbu_rate,
         today: Callable[[], date] = kyiv_today,
     ) -> None:
         self._sessions = sessions
-        self._default_segment = default_segment
-        self._min_confidence = min_confidence
+        self._settings = settings or CostSettings()
         self._fetch_rate = fetch_rate
         self._today = today
 
@@ -213,8 +210,7 @@ class CostStage:
                 damaged_parts,
                 ctx.lot,
                 load_catalogue(session, day),
-                default_segment=self._default_segment,
-                min_confidence=self._min_confidence,
+                self._settings,
             )
             record = save_estimate(session, ctx.assessment_id, result, rate)
             session.commit()

@@ -30,11 +30,12 @@ from src.api.schemas import (
     PhotoRead,
     StageRead,
 )
-from src.api.uploads import ImageTooLarge, UnsupportedImage, UploadLimits, inspect_image
+from src.api.uploads import ImageTooLarge, UnsupportedImage, inspect_image
 from src.container import AppServices
 from src.cost.records import load_estimate
 from src.db.models import Assessment, CostEstimate, Photo, User
 from src.domain.lot import LotInput
+from src.domain.results import Results
 from src.domain.status import STAGES, AssessmentStatus, initial_stages
 from src.retention import delete_assessments
 
@@ -122,7 +123,7 @@ def _to_read(session: Session, assessment: Assessment) -> AssessmentRead:
             )
             for photo in assessment.photos
         ],
-        results=results,
+        results=Results.model_validate(results),
     )
 
 
@@ -149,7 +150,7 @@ def create_assessment(
     Returns as soon as the job is queued; poll ``GET /assessments/{id}`` for
     progress and results.
     """
-    limits = UploadLimits.from_config(services.config)
+    limits = services.settings.api
     if not 1 <= len(photos) <= limits.max_photos:
         raise HTTPException(
             status_code=400, detail=f"Upload between 1 and {limits.max_photos} photos."

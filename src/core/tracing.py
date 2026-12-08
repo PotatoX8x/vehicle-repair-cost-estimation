@@ -11,7 +11,10 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from src.settings import TracingSettings
 
 logger = logging.getLogger(__name__)
 
@@ -43,28 +46,23 @@ class _Unrecorded:
         pass
 
 
-def setup_tracing(block: dict[str, Any] | None) -> bool:
-    """Send traces to the tracking server the block names; whether tracing is on.
-
-    Parameters
-    ----------
-    block : dict or None
-        ``tracking_uri`` and ``experiment``.
-    """
+def setup_tracing(settings: "TracingSettings | None") -> bool:
+    """Send traces to the tracking server the settings name; whether tracing is on."""
     global _enabled
-    if not block:
+    if settings is None:
         return False
     try:
         import mlflow
 
-        mlflow.set_tracking_uri(block["tracking_uri"])
-        mlflow.set_experiment(block.get("experiment", "assessments"))
+        mlflow.set_tracking_uri(settings.tracking_uri)
+        mlflow.set_experiment(settings.experiment)
     except Exception:
-        logger.warning("MLflow tracing is off: %s unreachable", block.get("tracking_uri"),
-                       exc_info=True)
+        logger.warning(
+            "MLflow tracing is off: %s unreachable", settings.tracking_uri, exc_info=True
+        )
         return False
     _enabled = True
-    logger.info("Tracing to MLflow at %s", block["tracking_uri"])
+    logger.info("Tracing to MLflow at %s", settings.tracking_uri)
     return True
 
 

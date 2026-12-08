@@ -6,8 +6,9 @@ import pytest
 from src.db.models import Assessment
 from src.db.session import create_tables, make_engine, make_session_factory
 from src.domain.status import initial_stages
-from src.jobs.queue import HARD_LIMIT_GRACE, JobSettings, make_celery
+from src.jobs.queue import make_celery
 from src.pipeline.stale import fail_stale
+from src.settings import HARD_LIMIT_GRACE, JobSettings
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
@@ -74,8 +75,8 @@ def test_recent_and_finished_runs_are_left_alone(sessions):
 
 
 def test_job_settings_come_from_the_jobs_block():
-    settings = JobSettings.from_config(
-        {"jobs": {"time_limit": 300, "max_attempts": 5, "stale_after_minutes": 20}}
+    settings = JobSettings.model_validate(
+        {"time_limit": 300, "max_attempts": 5, "stale_after_minutes": 20}
     )
 
     assert (settings.time_limit, settings.max_attempts) == (300, 5)

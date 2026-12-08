@@ -11,7 +11,6 @@ from src.auth.sessions import (
     COOKIE_NAME,
     AccountDisabled,
     AuthError,
-    AuthSettings,
     EmailTaken,
     authenticate,
     end_session,
@@ -20,6 +19,7 @@ from src.auth.sessions import (
 )
 from src.container import AppServices
 from src.db.models import User
+from src.settings import AuthSettings
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -61,7 +61,7 @@ def _sign_in(response: Response, session: Session, user: User, settings: AuthSet
 def register_user(
     request: Request, response: Response, body: NewAccount, services: _Services, session: _Session
 ) -> UserRead:
-    settings = AuthSettings.from_config(services.config)
+    settings = services.settings.auth
     try:
         user = register(session, body.email, body.password, settings)
         session.flush()
@@ -80,7 +80,7 @@ def register_user(
 def login(
     request: Request, response: Response, body: Credentials, services: _Services, session: _Session
 ) -> UserRead:
-    settings = AuthSettings.from_config(services.config)
+    settings = services.settings.auth
     try:
         user = authenticate(session, body.email, body.password, settings)
     except HashingBusy as exc:

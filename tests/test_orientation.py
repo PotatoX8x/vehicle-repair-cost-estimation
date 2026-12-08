@@ -67,20 +67,20 @@ CAR = Silhouette(np.array([(x, y) for x in range(0, 101, 2) for y in range(0, 10
 
 def test_from_a_quarter_view_the_whole_near_flank_shows():
     # Front-left view: both left wheels show, and the nose points to the image left
-    assert place((20, 60), CAR, facing(60), "Wheel")[:2] == ("left", "front")
-    assert place((80, 60), CAR, facing(60), "Wheel")[:2] == ("left", "rear")
+    assert place((20, 60), CAR, facing(60), "wheel")[:2] == ("left", "front")
+    assert place((80, 60), CAR, facing(60), "wheel")[:2] == ("left", "rear")
 
 
 def test_from_a_quarter_view_both_lamps_of_the_near_end_show():
     # Front-left view: the front face is the band at the image left (the nose's
     # end), about 40% of the car at 30 degrees, and across it the car's left is
     # on the image right
-    assert place((35, 50), CAR, facing(30), "Headlight")[:2] == ("left", "front")
-    assert place((5, 50), CAR, facing(30), "Headlight")[:2] == ("right", "front")
+    assert place((35, 50), CAR, facing(30), "headlight")[:2] == ("left", "front")
+    assert place((5, 50), CAR, facing(30), "headlight")[:2] == ("right", "front")
 
 
 def lamps(*boxes):
-    return [Part(((x1 + x2) / 2, (y1 + y2) / 2), "Headlight", size=(x2 - x1, y2 - y1))
+    return [Part(((x1 + x2) / 2, (y1 + y2) / 2), "headlight", size=(x2 - x1, y2 - y1))
             for x1, y1, x2, y2 in boxes]
 
 
@@ -112,22 +112,22 @@ def test_without_a_silhouette_a_lamp_side_stays_open():
 
 
 def test_from_the_front_a_wheel_side_follows_the_position():
-    assert place((80, 50), CAR, facing(0), "Wheel")[:2] == ("left", "front")
-    assert place((20, 50), CAR, facing(0), "Wheel")[:2] == ("right", "front")
+    assert place((80, 50), CAR, facing(0), "wheel")[:2] == ("left", "front")
+    assert place((20, 50), CAR, facing(0), "wheel")[:2] == ("right", "front")
 
 
 def test_from_a_flank_a_lamp_takes_the_near_side():
-    assert place((20, 50), CAR, facing(90), "Rear light")[0] == "left"
+    assert place((20, 50), CAR, facing(90), "rear_light")[0] == "left"
 
 
 def test_without_a_silhouette_only_the_view_decides():
-    assert place((80, 50), None, facing(0), "Wheel") == (None, "front", False)
-    assert place((80, 50), None, facing(60), "Wheel") == ("left", None, False)
+    assert place((80, 50), None, facing(0), "wheel") == (None, "front", False)
+    assert place((80, 50), None, facing(60), "wheel") == ("left", None, False)
 
 
 def test_two_wheels_on_a_flank_are_told_apart_by_their_order():
     # Left flank (90°): the nose points to the image left, so the left wheel is the front one
-    parts = [Part((70, 80), "Wheel"), Part((30, 80), "Wheel")]
+    parts = [Part((70, 80), "wheel"), Part((30, 80), "wheel")]
 
     placed = place_parts(parts, None, facing(90))
 
@@ -137,50 +137,50 @@ def test_two_wheels_on_a_flank_are_told_apart_by_their_order():
 def test_a_lone_wheel_is_compared_with_the_labelled_front_and_rear():
     # The front bumper and the trunk are labelled; the wheel lies nearer the bumper
     parts = [
-        Part((10, 60), "Bumper", end="front"),
-        Part((90, 50), "Trunk", end="rear"),
-        Part((40, 80), "Wheel"),
+        Part((10, 60), "bumper", end="front"),
+        Part((90, 50), "trunk", end="rear"),
+        Part((40, 80), "wheel"),
     ]
 
     assert place_parts(parts, None, facing(90))[2][:2] == ("left", "front")
 
 
 def test_without_references_the_silhouette_midpoint_decides():
-    assert place_parts([Part((30, 80), "Wheel")], CAR, facing(90))[0][:2] == ("left", "front")
-    assert place_parts([Part((30, 80), "Wheel")], None, facing(90))[0][:2] == ("left", None)
+    assert place_parts([Part((30, 80), "wheel")], CAR, facing(90))[0][:2] == ("left", "front")
+    assert place_parts([Part((30, 80), "wheel")], None, facing(90))[0][:2] == ("left", None)
 
 
 def test_a_labelled_end_is_kept():
-    placed = place_parts([Part((90, 80), "Door", side="left", end="front")], CAR, facing(90))
+    placed = place_parts([Part((90, 80), "door", side="left", end="front")], CAR, facing(90))
 
     assert placed[0] == ("left", "front", False)
 
 
 def test_what_the_label_says_is_kept_and_checked():
-    side, _, conflict = place((0, 0), CAR, facing(30), "Mirror", side="right")
+    side, _, conflict = place((0, 0), CAR, facing(30), "mirror", side="right")
 
     assert side == "right"
     assert conflict, "the right flank is turned away from a front-left camera"
-    assert not place((0, 0), CAR, facing(30), "Headlight", side="right", end="front")[2]
-    assert place((0, 0), CAR, facing(30), "Rear light", side="left", end="rear")[2]
+    assert not place((0, 0), CAR, facing(30), "headlight", side="right", end="front")[2]
+    assert place((0, 0), CAR, facing(30), "rear_light", side="left", end="rear")[2]
 
 
 @pytest.mark.parametrize(
     "kind, side, end, name",
     [
-        ("Wheel", "left", "front", "front left wheel"),
-        ("Door", "right", "rear", "rear right door"),
-        ("Mirror", "left", None, "left mirror"),
-        ("Headlight", "right", "front", "front right headlight"),
-        ("Rear light", "left", "rear", "rear left light"),
-        ("Bumper", None, "rear", "rear bumper"),
-        ("Fender", "left", None, "front left fender"),
-        ("Quarter panel", "right", None, "rear right quarter panel"),
-        ("Rocker panel", "left", None, "left rocker panel"),
-        ("Window", "right", "rear", "rear right window"),
-        ("License plate", None, "front", "front license plate"),
-        ("Wheel", None, "front", None),
-        ("Hood", None, None, None),
+        ("wheel", "left", "front", "front left wheel"),
+        ("door", "right", "rear", "rear right door"),
+        ("mirror", "left", None, "left mirror"),
+        ("headlight", "right", "front", "front right headlight"),
+        ("rear_light", "left", "rear", "rear left light"),
+        ("bumper", None, "rear", "rear bumper"),
+        ("fender", "left", None, "front left fender"),
+        ("quarter_panel", "right", None, "rear right quarter panel"),
+        ("rocker_panel", "left", None, "left rocker panel"),
+        ("window", "right", "rear", "rear right window"),
+        ("license_plate", None, "front", "front license plate"),
+        ("wheel", None, "front", None),
+        ("hood", None, None, None),
     ],
 )
 def test_part_names(kind, side, end, name):
@@ -247,29 +247,30 @@ def test_the_analyzer_names_what_labels_leave_open_and_flags_conflicts():
     frame = Frame(np.zeros((100, 100, 3), np.uint8), mask=mask)
     segmenter = FakeSegmenter(
         [
-            det("Wheel", (10.0, 70.0, 30.0, 90.0)),
-            det("Front door", (40.0, 40.0, 60.0, 60.0), kind="Door", end="front"),
-            det("Right mirror", (70.0, 30.0, 80.0, 40.0), kind="Mirror", side="right"),
-            det("Hood", (60.0, 30.0, 90.0, 50.0)),
+            det("wheel", (10.0, 70.0, 30.0, 90.0)),
+            det("Front door", (40.0, 40.0, 60.0, 60.0), kind="door", end="front"),
+            det("Right mirror", (70.0, 30.0, 80.0, 40.0), kind="mirror", side="right"),
+            det("hood", (60.0, 30.0, 90.0, 50.0)),
         ]
     )
 
-    out = PartAnalyzer(segmenter, FakeOrienter(facing(60))).analyze(frame)
+    out = PartAnalyzer(segmenter, FakeOrienter(facing(60)), min_confidence=0.5).analyze(frame)
     by_label = {d["label"]: d for d in out["detections"]}
 
-    assert by_label["Wheel"]["name"] == "front left wheel"
+    assert by_label["wheel"]["name"] == "front left wheel"
     assert by_label["Front door"]["name"] == "front left door"
     assert by_label["Right mirror"]["name"] == "right mirror", "the label is never overruled"
     assert by_label["Right mirror"]["conflict"]
-    assert by_label["Hood"]["name"] == "hood"
+    assert by_label["hood"]["name"] == "hood"
     assert out["orientation"]["azimuth"] == 60
 
 
 def test_an_unsure_orientation_is_not_used():
     frame = Frame(np.zeros((100, 100, 3), np.uint8))
-    segmenter = FakeSegmenter([det("Wheel", (10.0, 70.0, 30.0, 90.0))])
+    segmenter = FakeSegmenter([det("wheel", (10.0, 70.0, 30.0, 90.0))])
 
-    out = PartAnalyzer(segmenter, FakeOrienter(Orientation(60, 0, 0.2))).analyze(frame)
+    unsure = FakeOrienter(Orientation(60, 0, 0.2))
+    out = PartAnalyzer(segmenter, unsure, min_confidence=0.5).analyze(frame)
 
     assert out["orientation"] is None
     assert out["detections"][0]["name"] == "wheel"
@@ -278,7 +279,7 @@ def test_an_unsure_orientation_is_not_used():
 def test_without_an_orientation_model_labels_still_give_names():
     frame = Frame(np.zeros((100, 100, 3), np.uint8))
     segmenter = FakeSegmenter(
-        [det("Front left door", (40.0, 40.0, 60.0, 60.0), kind="Door", side="left", end="front")]
+        [det("Front left door", (40.0, 40.0, 60.0, 60.0), kind="door", side="left", end="front")]
     )
 
     out = PartAnalyzer(segmenter).analyze(frame)

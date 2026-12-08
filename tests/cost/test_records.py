@@ -14,10 +14,10 @@ from tests.cost.conftest import DAY, SEED
 # Replaced, so priced from a part price of the segment's scope
 HEADLIGHT = {
     "part": "front left headlight",
-    "kind": "Headlight",
+    "kind": "headlight",
     "side": "left",
     "end": "front",
-    "damage": [{"type": "Broken lamp", "confidence": 0.9}],
+    "damage": [{"type": "broken_lamp", "confidence": 0.9}],
     "photos": 1,
     "part_share": 0.3,
 }

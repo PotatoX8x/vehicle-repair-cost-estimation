@@ -9,6 +9,7 @@ from src.auth.passwords import hash_password, verify_password
 from src.auth.sessions import COOKIE_NAME
 from src.db.models import Assessment, CostEstimate, User, UserSession
 from src.retention import purge_expired
+from src.settings import RateLimits
 from tests.conftest import PASSWORD, image_bytes, sign_up
 
 
@@ -287,7 +288,8 @@ def test_routes_without_their_own_limit_get_the_default_one():
     from tests.conftest import make_services
 
     services = make_services()
-    services.config["api"]["rate_limit"] = {"default": "2/minute"}
+    api = services.settings.api.model_copy(update={"rate_limit": RateLimits(default="2/minute")})
+    services.settings = services.settings.model_copy(update={"api": api})
     limiter._storage.reset()
     try:
         with TestClient(create_app(services)) as client:

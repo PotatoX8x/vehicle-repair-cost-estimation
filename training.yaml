@@ -48,7 +48,7 @@ datasets:
       root: CarDD_COCO
     format: coco
     task: segment
-    classes: # identifiers without spaces, for the cost rules
+    classes: # identifiers without spaces
       glass shatter: glass_shatter
       lamp broken: lamp_broken
       tire flat: tire_flat

@@ -17,10 +17,10 @@ DAMAGE = {
     "damaged_parts": [
         {
             "part": "rear left door",
-            "kind": "Door",
+            "kind": "door",
             "side": "left",
             "end": "rear",
-            "damage": [{"type": "Dent", "confidence": 0.82}],
+            "damage": [{"type": "dent", "confidence": 0.82}],
             "photos": 1,
             "part_share": 0.12,
         }

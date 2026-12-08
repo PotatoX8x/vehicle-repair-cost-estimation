@@ -20,6 +20,7 @@ from tenacity import (
 from tenacity.wait import wait_base
 
 from src.core import tracing
+from src.settings import Price, Retry
 
 logger = logging.getLogger(__name__)
 
@@ -79,38 +80,6 @@ class LLMProvider(Protocol):
     name: str
 
     def complete(self, request: LLMRequest) -> LLMReply: ...
-
-
-@dataclass(frozen=True)
-class Price:
-    """US dollars per million tokens."""
-
-    input: float
-    output: float
-
-    def cost(self, reply: LLMReply) -> float:
-        return round(
-            (reply.input_tokens * self.input + reply.output_tokens * self.output) / 1_000_000, 6
-        )
-
-
-@dataclass(frozen=True)
-class Retry:
-    """How :class:`LLMClient` retries errors a provider marks retryable.
-
-    Parameters
-    ----------
-    attempts : int
-        Requests in all, the first included.
-    base_delay : float
-        Seconds the first wait is drawn up to; each later wait doubles it.
-    max_delay : float
-        Longest wait in seconds, also for a wait the provider asks for.
-    """
-
-    attempts: int = 3
-    base_delay: float = 1.0
-    max_delay: float = 30.0
 
 
 class WaitRetryAfter(wait_base):

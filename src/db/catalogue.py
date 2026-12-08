@@ -59,7 +59,8 @@ class PriceSource(Base):
 
 
 class PartKind(Base):
-    """A kind of part the part model reports (Door, Headlight)."""
+    """A kind of part the part model reports (door, headlight): a code of
+    ``src.domain.parts.PART_KINDS``."""
 
     __tablename__ = "part_kinds"
 
@@ -249,7 +250,7 @@ class DamageRule(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # Damage type as the damage model names it (Dent)
+    # Damage type code, as settings.yaml gives the damage classes (dent)
     damage: Mapped[str] = mapped_column(String(32))
     part_kind: Mapped[str | None] = mapped_column(ForeignKey("part_kinds.code"))
     min_share: Mapped[Decimal] = mapped_column(Share, default=0)

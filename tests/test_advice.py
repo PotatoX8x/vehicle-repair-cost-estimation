@@ -21,6 +21,7 @@ from src.llm import (
 )
 from src.llm.base import WaitRetryAfter
 from src.llm.claude import FALLBACK_BETA, ClaudeProvider
+from src.settings import LlmTask
 
 LOT = LotInput(
     vin="1HGCM82633A004352",
@@ -40,7 +41,7 @@ RESULTS = {
         "damaged_parts": [
             {
                 "part": "front bumper",
-                "damage": [{"type": "Dent", "share": 0.123, "confidence": 0.81}],
+                "damage": [{"type": "dent", "share": 0.123, "confidence": 0.81}],
                 "photos": 2,
                 "ambiguous": False,
                 "alike": False,
@@ -60,7 +61,7 @@ RESULTS = {
             {
                 "part": "front bumper",
                 "action": "replace",
-                "damage": "Dent",
+                "damage": "dent",
                 "low_usd": 450.0,
                 "high_usd": 700.0,
                 "uncertain": False,
@@ -211,8 +212,10 @@ def test_a_number_in_the_lot_description_may_be_quoted():
 
 def test_build_llm_makes_the_named_provider_with_its_options():
     client = build_llm(
-        {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "high",
-         "price": {"input": 2, "output": 10}}
+        LlmTask.model_validate(
+            {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "high",
+             "price": {"input": 2, "output": 10}}
+        )
     )
 
     assert isinstance(client.provider, ClaudeProvider)
@@ -224,7 +227,7 @@ def test_build_llm_makes_the_named_provider_with_its_options():
 def test_no_block_means_no_model_and_an_unknown_provider_is_refused():
     assert build_llm(None) is None
     with pytest.raises(ValueError, match="Unknown LLM provider 'nope'"):
-        build_llm({"provider": "nope", "model": "x"})
+        build_llm(LlmTask(provider="nope", model="x"))
 
 
 def test_without_its_key_the_claude_provider_gives_an_llm_error(monkeypatch):
@@ -380,9 +383,11 @@ def test_the_wait_the_provider_asks_for_is_kept_up_to_the_longest_wait():
 
 def test_build_llm_reads_the_retry_block_and_defaults_without_one():
     configured = build_llm(
-        {"provider": "anthropic", "model": "m", "retry": {"attempts": 5, "max_delay": 60}}
+        LlmTask.model_validate(
+            {"provider": "anthropic", "model": "m", "retry": {"attempts": 5, "max_delay": 60}}
+        )
     )
-    default = build_llm({"provider": "anthropic", "model": "m"})
+    default = build_llm(LlmTask(provider="anthropic", model="m"))
 
     assert configured.retry == Retry(attempts=5, base_delay=1.0, max_delay=60.0)
     assert default.retry == Retry()

@@ -4,6 +4,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
+from src.advice.advisor import Advisor
 from src.cost.records import load_estimate
 from src.db.models import Assessment, Photo
 from src.db.session import create_tables, make_engine, make_session_factory
@@ -146,15 +147,15 @@ def test_the_advice_worker_finishes_from_the_stored_results(setup):
     )
     seen = {}
 
-    class Advisor:
+    class Recording(Advisor):
         def advise(self, lot, results):
             seen.update(results)
-            return {"verdict": "fine"}
+            return super().advise(lot, results)
 
-    PipelineRunner([AdviceStage(Advisor(), sessions)], sessions).run(assessment_id)
+    PipelineRunner([AdviceStage(Recording(None), sessions)], sessions).run(assessment_id)
 
     assessment = load(sessions, assessment_id)
-    assert (assessment.status, assessment.results["advice"]) == ("done", {"verdict": "fine"})
+    assert (assessment.status, assessment.results["advice"]["source"]) == ("done", "template")
     assert {"photos", "vehicle", "damage", "cost"} <= seen.keys()
 
 
@@ -186,9 +187,9 @@ def test_parts_are_named_from_the_orientation(setup):
     # A side view with the nose on the right: the camera stands at the car's right
     segmenter = FakeSegmenter(
         [
-            detection("Wheel", (2.0, 16.0, 7.0, 22.0)),
-            detection("Wheel", (24.0, 16.0, 29.0, 22.0)),
-            detection("Headlight", (28.0, 10.0, 31.0, 13.0)),
+            detection("wheel", (2.0, 16.0, 7.0, 22.0)),
+            detection("wheel", (24.0, 16.0, 29.0, 22.0)),
+            detection("headlight", (28.0, 10.0, 31.0, 13.0)),
         ]
     )
     parts = PartsStage(PartAnalyzer(segmenter, FakeOrienter(270.0)))
@@ -223,6 +224,42 @@ def test_failing_stage_fails_the_job_and_skips_the_rest(setup):
     assert assessment.stages["photos"] == "done"
     assert assessment.stages["parts"] == "failed"
     assert assessment.stages["advice"] == "skipped"
+
+
+def test_an_output_that_does_not_match_its_model_fails_the_stage(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    class Renamed(VehicleStage):
+        def run(self, ctx):
+            output = super().run(ctx)
+            output["maker"] = output.pop("make")
+            return output
+
+    runner(sessions, store, vehicle=Renamed()).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert (assessment.status, assessment.stages["vehicle"]) == ("failed", "failed")
+    assert assessment.error.startswith("vehicle: the output does not match its model at vehicle.")
+    assert "vehicle" not in assessment.results
+
+
+def test_later_stages_see_the_outputs_as_they_are_stored(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    seen = {}
+
+    class Damage(DamageStage):
+        def run(self, ctx):
+            seen.update(ctx.results)
+            return super().run(ctx)
+
+    segmenter = FakeSegmenter([detection("wheel", (2.0, 16.0, 7.0, 22.0))])
+    runner(sessions, store, segmenter, damage=Damage()).run(assessment_id)
+
+    stored = load(sessions, assessment_id).results
+    assert seen["parts"] == stored["parts"]
+    assert isinstance(stored["parts"][0]["detections"][0]["box"], list)
 
 
 def test_undecodable_photo_fails_the_photos_stage(setup):
@@ -263,7 +300,7 @@ def test_large_photos_are_shrunk_and_coordinates_scaled_back(setup):
     assert small.shape[:2] == (500, 2048)
     assert scale == 0.5
 
-    segmenter = FakeSegmenter([detection("Bumper", (10.0, 20.0, 30.0, 40.0))])
+    segmenter = FakeSegmenter([detection("bumper", (10.0, 20.0, 30.0, 40.0))])
     out = PartAnalyzer(segmenter).analyze(Frame.whole(small, scale))
     assert out["detections"][0]["box"] == [20.0, 40.0, 60.0, 80.0]
 

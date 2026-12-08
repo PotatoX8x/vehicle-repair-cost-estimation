@@ -27,7 +27,9 @@ browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments,
   model; the part and damage models only look at that vehicle, so cars parked
   around it are ignored, and a car small in the frame is cropped and seen at a
   higher resolution. After the cost estimate it queues the assessment for the
-  advisor.
+  advisor. Each stage's output is checked against its model in
+  `src/domain/results.py` before the next stage sees it; the API serves
+  results in the same models, so the OpenAPI schema documents them.
 - **Advisor** (`src/worker/advice_app.py`) writes the recommendation, so a slow
   language model never holds up the next car's photos, and once an hour deletes
   expired data. It runs on the worker's image but loads no vision model.
@@ -36,11 +38,16 @@ browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments,
   time the worker died running it) fails at the step it kept stopping in. Every
   5 minutes the advisor fails queued or running assessments with no progress
   for `stale_after_minutes`, as when a job was lost. A failed or finished
-  assessment can be run again from its page (`POST /api/v1/assessments/{id}/rerun`),
+  assessment can be run again through the API (`POST /api/v1/assessments/{id}/rerun`),
   on its stored photos and the current cost catalogue.
 - **UI** (`web/`) is plain JS served by the API: sign-in, new assessment form,
   result page with part overlays and the repair cost, history.
 - **Database** schema is managed by Alembic migrations (`src/db/migrations`).
+- **Settings** (`settings.yaml`) are checked against typed models
+  (`src/settings.py`) when a process starts, and every default lives there. An
+  unknown key, a value of the wrong type or a part kind the code does not know
+  stops the process with the key's path. The API version is the one in
+  `pyproject.toml`.
 
 ## Run with Docker
 
@@ -245,6 +252,15 @@ remains. Other trims ("amg line" and "night edition") are allowed; for a car
 whose trim names both, a row both scopes have is taken from the first by
 code, and the line says so. The
 prices in `costs/seed/` are placeholders.
+
+Part kinds (`rear_light`) and damage types (`broken_lamp`) are codes; the labels
+the UI shows are in `settings.yaml`, next to the model classes. How each kind is
+placed and named (by side, by end, from which face of the car) is a table in
+`src/domain/parts.py`; a kind missing from it is refused when the settings
+load. After importing, `seed` checks that every kind and damage type of
+`settings.yaml` has its catalogue rows (`src/cost/coverage.py`).
+If one is missing it exits with an error, so the API and the workers, which wait
+for the `migrate` service, do not start with parts they cannot price.
 
 ## Recommendation
 

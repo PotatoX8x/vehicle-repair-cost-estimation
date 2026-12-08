@@ -78,9 +78,9 @@ def test_trim_beats_years_beats_model_beats_make_beats_segment():
 
 def test_the_most_specific_matching_rows_win():
     rows = [
-        price("Bumper", 1, 2, scope=PREMIUM),
-        price("Bumper", 3, 4, scope=A_CLASS),
-        price("Bumper", 5, 6, scope=None),
+        price("bumper", 1, 2, scope=PREMIUM),
+        price("bumper", 3, 4, scope=A_CLASS),
+        price("bumper", 5, 6, scope=None),
     ]
 
     assert [r.cost.low for r in most_specific(rows, A200)] == [3]
@@ -91,13 +91,13 @@ def test_the_most_specific_matching_rows_win():
 def test_a_price_spans_every_variant_of_the_part():
     catalogue = make_catalogue(
         prices=[
-            price("Headlight", 300, 300, scope=PREMIUM),
-            price("Headlight", 350, 500, scope=A_CLASS, variant="halogen"),
-            price("Headlight", 1400, 1900, scope=A_CLASS, variant="multibeam LED"),
+            price("headlight", 300, 300, scope=PREMIUM),
+            price("headlight", 350, 500, scope=A_CLASS, variant="halogen"),
+            price("headlight", 1400, 1900, scope=A_CLASS, variant="multibeam LED"),
         ]
     )
 
-    line = price_part(damaged("Headlight", "Broken lamp"), catalogue, A200, 0.5)
+    line = price_part(damaged("headlight", "broken_lamp"), catalogue, A200, 0.5)
 
     assert line.parts == (350, 1900)
     assert line.variants == ["halogen", "multibeam LED"]
@@ -108,22 +108,22 @@ def test_a_price_spans_every_variant_of_the_part():
 def test_a_scoped_trim_part_is_priced_for_that_trim():
     catalogue = make_catalogue(
         prices=[
-            price("Door", 400, 500, scope=PREMIUM),
-            price("Door", 900, 1400, scope=AMG_LINE, variant="AMG"),
+            price("door", 400, 500, scope=PREMIUM),
+            price("door", 900, 1400, scope=AMG_LINE, variant="AMG"),
         ]
     )
 
-    assert price_action("replace", "Door", A200, catalogue).parts == (900, 1400)
-    assert price_action("replace", "Door", car("Mercedes-Benz", "A-Class"), catalogue).parts == (
+    assert price_action("replace", "door", A200, catalogue).parts == (900, 1400)
+    assert price_action("replace", "door", car("Mercedes-Benz", "A-Class"), catalogue).parts == (
         400,
         500,
     )
 
 
 def test_a_missing_oem_quality_is_noted():
-    catalogue = make_catalogue(prices=[price("Door", 100, 200, "used", scope=PREMIUM)])
+    catalogue = make_catalogue(prices=[price("door", 100, 200, "used", scope=PREMIUM)])
 
-    line = price_action("replace", "Door", A200, catalogue)
+    line = price_action("replace", "door", A200, catalogue)
 
     assert "OEM not available; used and aftermarket only" in line.notes
     assert line.complete
@@ -133,13 +133,13 @@ def test_an_import_markup_raises_its_own_scopes_prices_and_lead_times_add_up():
     catalogue = make_catalogue(
         scopes=[MID, CHARGER],
         prices=[
-            price("Door", 100, 200, "used", scope=CHARGER, lead=30),
-            price("Door", 400, 500, scope=CHARGER, lead=45),
+            price("door", 100, 200, "used", scope=CHARGER, lead=30),
+            price("door", 400, 500, scope=CHARGER, lead=45),
         ],
     )
     charger = car("Dodge", "Charger", 2019, segment="mid")
 
-    line = price_action("replace", "Door", charger, catalogue)
+    line = price_action("replace", "door", charger, catalogue)
 
     assert line.parts == (Decimal(130), Decimal(650))
     assert line.lead_time_days == 45
@@ -147,7 +147,7 @@ def test_an_import_markup_raises_its_own_scopes_prices_and_lead_times_add_up():
     assert line.scope == CHARGER
     assert (
         estimate(
-            [damaged("Door", "Crack")], LotInput(make="Dodge", model="Charger"), catalogue
+            [damaged("door", "crack")], LotInput(make="Dodge", model="Charger"), catalogue
         ).lead_time_days
         == 45
     )
@@ -157,27 +157,27 @@ def test_scoped_labour_times_and_rates_win():
     tesla = Scope("model-3", "Model 3", make="tesla", model="model 3")
     catalogue = make_catalogue(
         scopes=[MID, tesla],
-        times=[time("Headlight", "replace", 1, 1), time("Headlight", "replace", 2, 3, tesla)],
+        times=[time("headlight", "replace", 1, 1), time("headlight", "replace", 2, 3, tesla)],
         rates=[Rate("body", None, usd(20)), Rate("body", tesla, usd(30))],
     )
 
-    line = price_action("replace", "Headlight", car("Tesla", "Model 3", segment="mid"), catalogue)
+    line = price_action("replace", "headlight", car("Tesla", "Model 3", segment="mid"), catalogue)
 
     assert line.labour_hours == (2, 3)
     assert line.labour == (60, 90)
 
 
 def test_a_repair_becomes_a_replacement_when_that_is_cheaper():
-    catalogue = make_catalogue(prices=[price("Door", 10, 20, "aftermarket")])
+    catalogue = make_catalogue(prices=[price("door", 10, 20, "aftermarket")])
 
-    line = price_part(damaged("Door", "Dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
+    line = price_part(damaged("door", "dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
 
     assert line.action == "replace"
     assert line.reason.startswith("Replace: dent covering 20% of the part; cheaper than a heavy")
 
 
 def test_a_repair_stays_when_replacing_costs_more(catalogue):
-    line = price_part(damaged("Door", "Dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
+    line = price_part(damaged("door", "dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
 
     assert line.action == "repair_heavy"
 
@@ -185,7 +185,7 @@ def test_a_repair_stays_when_replacing_costs_more(catalogue):
 def test_a_repair_stays_when_the_replacement_cannot_be_priced():
     catalogue = make_catalogue(prices=[])
 
-    line = price_part(damaged("Door", "Dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
+    line = price_part(damaged("door", "dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
 
     assert line.action == "repair_heavy"
     assert line.notes == []
@@ -202,11 +202,11 @@ def test_an_allowance_for_the_vehicles_scope_beats_the_general_one(catalogue):
 
 def test_lines_report_their_scope_variants_and_lead_time():
     catalogue = make_catalogue(
-        prices=[price("Door", 400, 500, scope=A_CLASS, variant="AMG", lead=10)]
+        prices=[price("door", 400, 500, scope=A_CLASS, variant="AMG", lead=10)]
     )
     lot = LotInput(make="Mercedes-Benz", model="A-Class", year=2021)
 
-    (line,) = estimate([damaged("Door", "Crack")], lot, catalogue).lines
+    (line,) = estimate([damaged("door", "crack")], lot, catalogue).lines
 
     assert (line.scope.code, line.scope.name) == ("a-class", "A-Class 2018-2025")
     assert (line.variants, line.lead_time_days) == (["AMG"], 10)
@@ -232,16 +232,16 @@ def test_a_trim_matches_whole_words_only():
 def test_equally_specific_scopes_resolve_by_code_not_by_row_order():
     first = Scope("a-first", "First", make="tesla")
     second = Scope("b-second", "Second", make="tesla")
-    rows = [price("Door", 2, 2, scope=second), price("Door", 1, 1, scope=first)]
+    rows = [price("door", 2, 2, scope=second), price("door", 1, 1, scope=first)]
 
     assert [r.cost.low for r in most_specific(rows, car("Tesla"))] == [1]
     assert [r.cost.low for r in most_specific(rows[::-1], car("Tesla"))] == [1]
 
 
 def test_a_repair_that_cannot_be_priced_becomes_a_replacement():
-    catalogue = make_catalogue(rules=[rule("Dent", "repair_light")])
+    catalogue = make_catalogue(rules=[rule("dent", "repair_light")])
 
-    line = price_part(damaged("Headlight", "Dent", share=0.05), catalogue, Vehicle("mid"), 0.5)
+    line = price_part(damaged("headlight", "dent", share=0.05), catalogue, Vehicle("mid"), 0.5)
 
     assert line.action == "replace"
     assert line.reason.endswith("a light repair of a headlight cannot be priced")
@@ -254,7 +254,7 @@ def test_paint_materials_can_be_scoped():
         materials=[Material(None, usd(10)), Material(AMG_LINE, usd(25))],
     )
 
-    line = price_action("refinish", "Door", A200, catalogue)
+    line = price_action("refinish", "door", A200, catalogue)
 
     assert line.paint == (50, 75)
 
@@ -264,7 +264,7 @@ def test_line_amounts_are_rounded_to_cents_before_adding_up():
         rates=[Rate("body", None, usd("20.333")), Rate("paint", None, usd(30))]
     )
 
-    line = price_action("repair_light", "Door", Vehicle("mid"), catalogue)
+    line = price_action("repair_light", "door", Vehicle("mid"), catalogue)
 
     assert line.labour == (Decimal("80.333"), Decimal("130.666"))
     assert (line.low, line.high) == (Decimal("100.33"), Decimal("160.67"))
@@ -281,30 +281,30 @@ def test_a_trim_may_list_alternatives():
 def test_an_import_markup_leaves_prices_from_other_scopes_as_they_are():
     catalogue = make_catalogue(
         scopes=[MID, CHARGER],
-        prices=[price("Door", 100, 200), price("Bumper", 300, 400, scope=CHARGER)],
+        prices=[price("door", 100, 200), price("bumper", 300, 400, scope=CHARGER)],
     )
     charger = car("Dodge", "Charger", 2019, segment="mid")
 
-    door = price_action("replace", "Door", charger, catalogue)
+    door = price_action("replace", "door", charger, catalogue)
 
     assert door.parts == (100, 200)
     assert not any(note.startswith("Parts shipped") for note in door.notes)
-    assert price_action("replace", "Bumper", charger, catalogue).parts == (390, 520)
+    assert price_action("replace", "bumper", charger, catalogue).parts == (390, 520)
 
 
 def test_a_price_picked_between_two_equally_specific_scopes_says_so():
     night = Scope("night", "Night Edition", make="mercedes-benz", trim="night edition")
     catalogue = make_catalogue(
         scopes=[MID, AMG_LINE, night],
-        prices=[price("Door", 100, 200, scope=AMG_LINE), price("Door", 300, 400, scope=night),
-                price("Bumper", 500, 600, scope=AMG_LINE)],
+        prices=[price("door", 100, 200, scope=AMG_LINE), price("door", 300, 400, scope=night),
+                price("bumper", 500, 600, scope=AMG_LINE)],
     )
     both = car("Mercedes-Benz", "A-Class", 2021, "A 200 AMG Line Night Edition")
     note = "The car matches AMG Line and Night Edition equally; AMG Line is used"
 
-    door = price_action("replace", "Door", both, catalogue)
+    door = price_action("replace", "door", both, catalogue)
 
     assert door.parts == (100, 200)
     assert note in door.notes
-    assert note not in price_action("replace", "Bumper", both, catalogue).notes
-    assert note not in price_action("replace", "Door", A200, catalogue).notes
+    assert note not in price_action("replace", "bumper", both, catalogue).notes
+    assert note not in price_action("replace", "door", A200, catalogue).notes

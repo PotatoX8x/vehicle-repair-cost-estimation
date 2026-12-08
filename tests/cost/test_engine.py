@@ -23,7 +23,7 @@ def damaged(kind, *damage, part=None, share=0.1, end=None):
 
 
 def test_a_small_dent_is_repaired_and_refinished(catalogue):
-    line = price_part(damaged("Door", ("Dent", 0.9)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("door", ("dent", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "repair_light"
     assert line.labour_hours == (Decimal(3), Decimal(5)), "1-2 h body and 2-3 h paint"
@@ -34,7 +34,7 @@ def test_a_small_dent_is_repaired_and_refinished(catalogue):
 
 
 def test_replacing_spans_the_cheapest_to_the_dearest_quality(catalogue):
-    line = price_part(damaged("Door", ("Crack", 0.9)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("door", ("crack", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "replace"
     assert line.parts == (Decimal(100), Decimal(500))
@@ -42,14 +42,14 @@ def test_replacing_spans_the_cheapest_to_the_dearest_quality(catalogue):
 
 
 def test_the_most_severe_action_on_a_part_wins(catalogue):
-    line = price_part(damaged("Door", ("Dent", 0.9), ("Crack", 0.8)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("door", ("dent", 0.9), ("crack", 0.8)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "replace"
-    assert line.damage == ["Dent", "Crack"]
+    assert line.damage == ["dent", "crack"]
 
 
 def test_unpainted_parts_are_not_refinished(catalogue):
-    line = price_part(damaged("Headlight", ("Broken lamp", 0.9)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("headlight", ("broken_lamp", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert line.paint == (0, 0)
     assert (line.low, line.high) == (Decimal(320), Decimal(320))
@@ -60,24 +60,24 @@ def test_unpainted_parts_are_not_refinished(catalogue):
     [(0.1, "repair_light"), (0.15, "repair_heavy"), (0.34, "repair_heavy"), (0.35, "replace")],
 )
 def test_the_share_of_the_part_a_dent_covers_picks_the_action(catalogue, share, action):
-    assert match_rule("Dent", "Door", share, catalogue.rules).action == action
+    assert match_rule("dent", "door", share, catalogue.rules).action == action
 
 
 def test_a_rule_for_the_parts_kind_beats_one_for_any_kind(catalogue):
-    assert match_rule("Dent", "Bumper", 0.25, catalogue.rules).action == "replace"
-    assert match_rule("Dent", "Door", 0.25, catalogue.rules).action == "repair_heavy"
+    assert match_rule("dent", "bumper", 0.25, catalogue.rules).action == "replace"
+    assert match_rule("dent", "door", 0.25, catalogue.rules).action == "repair_heavy"
 
 
 def test_among_equal_rules_the_most_severe_wins():
-    rules = [rule("Dent", "repair_light"), rule("Dent", "replace")]
+    rules = [rule("dent", "repair_light"), rule("dent", "replace")]
 
-    assert match_rule("Dent", "Door", 0.1, rules).action == "replace"
+    assert match_rule("dent", "door", 0.1, rules).action == "replace"
 
 
 def test_low_confidence_damage_counts_towards_the_high_total_only(catalogue):
     lot = LotInput()
     result = estimate(
-        [damaged("Door", ("Dent", 0.9)), damaged("Headlight", ("Broken lamp", 0.3))],
+        [damaged("door", ("dent", 0.9)), damaged("headlight", ("broken_lamp", 0.3))],
         lot,
         catalogue,
     )
@@ -89,14 +89,14 @@ def test_low_confidence_damage_counts_towards_the_high_total_only(catalogue):
 
 
 def test_a_firm_damage_decides_over_an_unsure_one_on_the_same_part(catalogue):
-    line = price_part(damaged("Door", ("Dent", 0.9), ("Crack", 0.2)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("door", ("dent", 0.9), ("crack", 0.2)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "repair_light"
     assert not line.uncertain
 
 
 def test_damage_off_any_part_is_listed_but_not_priced(catalogue):
-    entry = {"part": None, "kind": None, "damage": [{"type": "Dent", "confidence": 0.9}]}
+    entry = {"part": None, "kind": None, "damage": [{"type": "dent", "confidence": 0.9}]}
 
     line = price_part(entry, catalogue, MID_CAR, 0.5)
 
@@ -106,7 +106,7 @@ def test_damage_off_any_part_is_listed_but_not_priced(catalogue):
 
 
 def test_missing_prices_are_noted_not_guessed(catalogue):
-    line = price_part(damaged("Door", ("Crack", 0.9)), catalogue, Vehicle("premium"), 0.5)
+    line = price_part(damaged("door", ("crack", 0.9)), catalogue, Vehicle("premium"), 0.5)
 
     assert line.parts == (0, 0)
     assert line.notes == ["No price for a door for this vehicle; the part may be hard to source"]
@@ -114,7 +114,7 @@ def test_missing_prices_are_noted_not_guessed(catalogue):
 
 
 def test_a_damage_without_a_rule_is_noted(catalogue):
-    line = price_part(damaged("Door", ("Flat tyre", 0.9)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("door", ("flat_tyre", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "none"
     assert line.notes == ["No rule for flat tyre on door"]
@@ -162,7 +162,7 @@ def test_an_allowance_follows_the_primary_or_secondary_damage(catalogue):
 def test_a_listed_damage_zone_without_damage_in_the_photos_is_warned_about(catalogue):
     lot = LotInput(primary_damage="rear_end", secondary_damage="side")
 
-    warnings = estimate([damaged("Door", ("Dent", 0.9))], lot, catalogue).warnings
+    warnings = estimate([damaged("door", ("dent", 0.9))], lot, catalogue).warnings
 
     assert len(warnings) == 1
     assert "rear end damage" in warnings[0]
@@ -170,13 +170,13 @@ def test_a_listed_damage_zone_without_damage_in_the_photos_is_warned_about(catal
 
 def test_damage_at_the_listed_end_counts_by_the_parts_end(catalogue):
     lot = LotInput(primary_damage="rear_end")
-    entry = damaged("Door", ("Dent", 0.9), part="rear left door", end="rear")
+    entry = damaged("door", ("dent", 0.9), part="rear left door", end="rear")
 
     assert estimate([entry], lot, catalogue).warnings == []
 
 
 def test_the_repair_ratio_compares_the_expected_cost_with_the_retail_value(catalogue):
-    result = estimate([damaged("Door", ("Dent", 0.9))], LotInput(est_retail_value=1300), catalogue)
+    result = estimate([damaged("door", ("dent", 0.9))], LotInput(est_retail_value=1300), catalogue)
 
     assert result.repair_ratio == Decimal("0.1")
     assert estimate([], LotInput(), catalogue).repair_ratio is None
@@ -189,7 +189,7 @@ def test_an_empty_catalogue_is_reported():
 
 
 def test_totals_add_up_the_lines(catalogue):
-    result = estimate([damaged("Door", ("Dent", 0.9))], LotInput(), catalogue)
+    result = estimate([damaged("door", ("dent", 0.9))], LotInput(), catalogue)
 
     assert (result.low, result.expected, result.high) == (100, 130, 160)
     assert result.lines[0].labour == (80, 130)
@@ -219,7 +219,7 @@ def test_a_model_row_covers_longer_model_names():
 
 
 def test_each_damage_type_is_judged_by_its_own_share(catalogue):
-    entry = damaged("Door", ("Scratch", 0.9), ("Dent", 0.9))
+    entry = damaged("door", ("scratch", 0.9), ("dent", 0.9))
     entry["damage"][0]["share"], entry["damage"][1]["share"] = 0.6, 0.05
 
     line = price_part(entry, catalogue, MID_CAR, 0.5)
@@ -229,7 +229,7 @@ def test_each_damage_type_is_judged_by_its_own_share(catalogue):
 
 
 def test_a_part_that_may_duplicate_another_counts_towards_the_high_total_only(catalogue):
-    entry = {**damaged("Door", ("Dent", 0.9)), "ambiguous": True}
+    entry = {**damaged("door", ("dent", 0.9)), "ambiguous": True}
 
     line = price_part(entry, catalogue, MID_CAR, 0.5)
 
@@ -238,13 +238,13 @@ def test_a_part_that_may_duplicate_another_counts_towards_the_high_total_only(ca
 
 
 def test_a_refinish_on_an_unpainted_part_leaves_it_as_it_is(catalogue):
-    line = price_part(damaged("Headlight", ("Scratch", 0.9)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("headlight", ("scratch", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert (line.action, line.reason, line.high) == ("none", "Not painted; left as it is", 0)
 
 
 def test_unsure_damage_needing_more_work_adds_the_difference_to_the_high_end(catalogue):
-    entry = damaged("Door", ("Scratch", 0.9), ("Dent", 0.3))
+    entry = damaged("door", ("scratch", 0.9), ("dent", 0.3))
     entry["damage"][0]["share"], entry["damage"][1]["share"] = 0.2, 0.5
     refinish = price_part({**entry, "damage": entry["damage"][:1]}, catalogue, MID_CAR, 0.5)
     replace = price_part({**entry, "damage": entry["damage"][1:]}, catalogue, MID_CAR, 0.0)
@@ -253,20 +253,20 @@ def test_unsure_damage_needing_more_work_adds_the_difference_to_the_high_end(cat
 
     firm, extra = result.lines
     assert (firm.action, firm.uncertain) == ("refinish", False)
-    assert (extra.action, extra.uncertain, extra.damage) == ("replace", True, ["Dent"])
+    assert (extra.action, extra.uncertain, extra.damage) == ("replace", True, ["dent"])
     assert result.low == refinish.low
     assert result.high == replace.high
     assert extra.reason.endswith("the amount is what it adds to the refinish")
 
 
 def test_unsure_damage_needing_less_work_adds_nothing(catalogue):
-    entry = damaged("Door", ("Dent", 0.9), ("Scratch", 0.3), share=0.5)
+    entry = damaged("door", ("dent", 0.9), ("scratch", 0.3), share=0.5)
 
     assert len(estimate([entry], LotInput(), catalogue).lines) == 1
 
 
 def test_the_retail_value_is_kept_in_cents_and_a_value_under_a_dollar_gives_no_ratio(catalogue):
-    door = [damaged("Door", ("Dent", 0.9))]
+    door = [damaged("door", ("dent", 0.9))]
 
     assert estimate(door, LotInput(est_retail_value=1300.456), catalogue).retail_value_usd == (
         Decimal("1300.46")
@@ -277,12 +277,12 @@ def test_the_retail_value_is_kept_in_cents_and_a_value_under_a_dollar_gives_no_r
 def test_the_difference_never_starts_above_where_it_ends(catalogue, monkeypatch):
     from src.cost import engine
 
-    firm = engine.Line(part="front left door", part_kind="Door", action="refinish",
+    firm = engine.Line(part="front left door", part_kind="door", action="refinish",
                        lump=(Decimal(100), Decimal(900)))
-    worst = engine.Line(part="front left door", part_kind="Door", action="replace",
+    worst = engine.Line(part="front left door", part_kind="door", action="replace",
                         lump=(Decimal(500), Decimal(1000)))
     monkeypatch.setattr(engine, "price_part", lambda e, c, v, least: worst if least == 0 else firm)
-    entry = damaged("Door", ("Scratch", 0.9), ("Dent", 0.3))
+    entry = damaged("door", ("scratch", 0.9), ("dent", 0.3))
 
     _, extra = engine.price_entry(entry, catalogue, MID_CAR, 0.5)
 
@@ -291,8 +291,8 @@ def test_the_difference_never_starts_above_where_it_ends(catalogue, monkeypatch)
 
 def test_of_parts_other_photos_may_show_again_the_costliest_count_firmly(catalogue):
     alike = {"alike": "front door", "alike_firm": 1}
-    dented = {**damaged("Door", ("Dent", 0.9), part="front door", share=0.05), **alike}
-    crushed = {**damaged("Door", ("Dent", 0.9), part="front door", share=0.5), **alike}
+    dented = {**damaged("door", ("dent", 0.9), part="front door", share=0.05), **alike}
+    crushed = {**damaged("door", ("dent", 0.9), part="front door", share=0.5), **alike}
 
     lines = estimate([dented, crushed], LotInput(), catalogue).lines
 
@@ -302,26 +302,26 @@ def test_of_parts_other_photos_may_show_again_the_costliest_count_firmly(catalog
 
 
 def lamp(photos, kind_of_damage, share=0.05, firm=2):
-    return {**damaged("Headlight", (kind_of_damage, 0.9), part="headlight", share=share),
+    return {**damaged("headlight", (kind_of_damage, 0.9), part="headlight", share=share),
             "alike": "headlight", "alike_firm": firm, "photo_ids": photos}
 
 
 def test_one_part_two_photos_show_alike_is_priced_once(catalogue):
-    entries = [lamp(["a"], "Broken lamp", 0.7), lamp(["a"], "Scratch"),
-               lamp(["b"], "Broken lamp", 0.7), lamp(["b"], "Scratch")]
+    entries = [lamp(["a"], "broken_lamp", 0.7), lamp(["a"], "scratch"),
+               lamp(["b"], "broken_lamp", 0.7), lamp(["b"], "scratch")]
 
     lines = estimate(entries, LotInput(), catalogue).lines
 
     firm = sorted(line.damage[0] for line in lines if not line.uncertain)
-    assert firm == ["Broken lamp", "Scratch"]
+    assert firm == ["broken_lamp", "scratch"]
 
 
 def test_the_worst_damage_a_close_up_shows_is_priced_firmly(catalogue):
-    entries = [lamp(["front"], "Scratch"), lamp(["front"], "Scratch"),
-               lamp(["close"], "Broken lamp", 0.7)]
+    entries = [lamp(["front"], "scratch"), lamp(["front"], "scratch"),
+               lamp(["close"], "broken_lamp", 0.7)]
 
     lines = estimate(entries, LotInput(), catalogue).lines
 
     assert sorted(line.damage[0] for line in lines if not line.uncertain) == [
-        "Broken lamp", "Scratch"
+        "broken_lamp", "scratch"
     ]

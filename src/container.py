@@ -14,14 +14,23 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.session import make_engine, make_session_factory
-from src.jobs.queue import ADVISE_TASK, CeleryJobQueue, JobQueue, JobSettings
+from src.jobs.queue import ADVISE_TASK, CeleryJobQueue, JobQueue
 from src.pipeline.runner import PipelineRunner
+from src.settings import (
+    DamageSettings,
+    DetectorSettings,
+    PartClass,
+    Settings,
+    StorageSettings,
+    VehicleSettings,
+    VisionSettings,
+)
 from src.storage.file_store import FileStore, S3FileStore
 
 
 @dataclass
 class AppServices:
-    config: dict
+    settings: Settings
     engine: Engine
     session_factory: sessionmaker[Session]
     file_store: FileStore
@@ -33,7 +42,7 @@ class AppServices:
 
 @dataclass
 class WorkerServices:
-    config: dict
+    settings: Settings
     engine: Engine
     session_factory: sessionmaker[Session]
     file_store: FileStore
@@ -42,49 +51,40 @@ class WorkerServices:
 
 @dataclass
 class AdviceServices:
-    config: dict
+    settings: Settings
     engine: Engine
     session_factory: sessionmaker[Session]
     file_store: FileStore
     runner: PipelineRunner
-    # Assessments older than this are deleted; None keeps them
-    retention_days: int | None
-    jobs: JobSettings
 
 
-def build_file_store(config: dict) -> S3FileStore:
-    block = config["storage"]
+def build_file_store(storage: StorageSettings) -> S3FileStore:
     return S3FileStore(
-        endpoint_url=block["endpoint_url"],
-        bucket=block["bucket"],
-        access_key=block["access_key"],
-        secret_key=block["secret_key"],
-        region=block.get("region", "us-east-1"),
+        endpoint_url=storage.endpoint_url,
+        bucket=storage.bucket,
+        access_key=storage.access_key,
+        secret_key=storage.secret_key,
+        region=storage.region,
     )
 
 
-def build_app_services(config: dict) -> AppServices:
-    engine = make_engine(config["database"]["url"])
+def build_app_services(settings: Settings) -> AppServices:
+    engine = make_engine(settings.database.url)
     return AppServices(
-        config=config,
+        settings=settings,
         engine=engine,
         session_factory=make_session_factory(engine),
-        file_store=build_file_store(config),
-        job_queue=CeleryJobQueue(config["queue"]["broker_url"]),
+        file_store=build_file_store(settings.storage),
+        job_queue=CeleryJobQueue(settings.queue.broker_url),
     )
 
 
-def segmenter_classes(entries: list[dict]) -> dict:
+def segmenter_classes(entries: list[PartClass]) -> dict:
     """Class table from settings, keyed by ``model``: the class name in the weights."""
     from src.vision.schemas import VehicleClass
 
     return {
-        entry["model"]: VehicleClass(
-            name=entry["name"],
-            kind=entry.get("kind"),
-            side=entry.get("side"),
-            end=entry.get("end"),
-        )
+        entry.model: VehicleClass(name=entry.name, kind=entry.kind, side=entry.side, end=entry.end)
         for entry in entries
     }
 
@@ -95,67 +95,61 @@ def model_card(weights: str | Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
-def segmenter_options(block: dict) -> dict:
-    """``conf`` and ``imgsz`` from the settings block, else from the model card;
-    the segmenter's own defaults where neither has them."""
-    card = model_card(block["weights"])
+def segmenter_options(detector: DetectorSettings) -> dict:
+    """``conf`` and ``imgsz`` from the settings, else from the model card; the
+    segmenter's own defaults where neither has them."""
+    card = model_card(detector.weights)
     options = {}
-    conf = block.get("conf", card.get("recommended_conf"))
+    conf = detector.conf if detector.conf is not None else card.get("recommended_conf")
     if conf is not None:
         options["conf"] = float(conf)
-    imgsz = block.get("imgsz", card.get("imgsz"))
+    imgsz = detector.imgsz if detector.imgsz is not None else card.get("imgsz")
     if imgsz is not None:
         options["imgsz"] = int(imgsz)
     return options
 
 
-def build_segmenter(block: dict):
+def build_segmenter(detector: DetectorSettings, classes: dict):
     from src.vision.segmenter import VehicleSegmenter
 
-    return VehicleSegmenter(
-        block["weights"], segmenter_classes(block.get("classes", [])), **segmenter_options(block)
-    )
+    return VehicleSegmenter(detector.weights, classes, **segmenter_options(detector))
 
 
-def build_damage_analyzer(block: dict):
+def build_damage_analyzer(damage: DamageSettings):
+    """Damage detections are labelled with their type code."""
     from src.vision.damage import DamageAnalyzer
-
-    kinds = {entry["name"]: entry["parts"]
-             for entry in block.get("classes", []) if entry.get("parts")}
-    return DamageAnalyzer(build_segmenter(block), kinds)
-
-
-def build_vehicle_finder(block: dict):
     from src.vision.schemas import VehicleClass
-    from src.vision.segmenter import VehicleSegmenter
+
+    classes = {entry.model: VehicleClass(name=entry.type) for entry in damage.classes}
+    kinds = {entry.type: entry.parts for entry in damage.classes if entry.parts}
+    return DamageAnalyzer(build_segmenter(damage, classes), kinds)
+
+
+def build_vehicle_finder(vehicle: VehicleSettings):
+    from src.vision.schemas import VehicleClass
     from src.vision.vehicle import VehicleFinder
 
-    labels = block.get("classes", [])
-    segmenter = VehicleSegmenter(
-        block["weights"],
-        {label: VehicleClass(label) for label in labels},
-        **segmenter_options(block),
-    )
-    return VehicleFinder(segmenter, labels)
+    classes = {label: VehicleClass(label) for label in vehicle.classes}
+    return VehicleFinder(build_segmenter(vehicle, classes), vehicle.classes)
 
 
-def build_part_analyzer(vision: dict):
+def build_part_analyzer(vision: VisionSettings):
     from src.vision.parts import PartAnalyzer
 
-    block = vision.get("orientation")
-    orienter = None
-    if block:
-        from src.vision.orientation import OrientationModel
+    segmenter = build_segmenter(vision.parts, segmenter_classes(vision.parts.classes))
+    orientation = vision.orientation
+    if orientation is None:
+        return PartAnalyzer(segmenter)
+    from src.vision.orientation import OrientationModel
 
-        orienter = OrientationModel(block["weights"], block.get("size", "base"))
     return PartAnalyzer(
-        build_segmenter(vision["parts"]),
-        orienter,
-        min_confidence=float((block or {}).get("min_confidence", 0.5)),
+        segmenter,
+        OrientationModel(orientation.weights, orientation.size),
+        min_confidence=orientation.min_confidence,
     )
 
 
-def build_worker_services(config: dict) -> WorkerServices:
+def build_worker_services(settings: Settings) -> WorkerServices:
     # Imported here so the API process never pulls in OpenCV-heavy stage code
     from src.core.tracing import setup_tracing
     from src.pipeline.stages import (
@@ -165,33 +159,26 @@ def build_worker_services(config: dict) -> WorkerServices:
         PartsStage,
         VehicleStage,
     )
-    engine = make_engine(config["database"]["url"])
+
+    engine = make_engine(settings.database.url)
     session_factory = make_session_factory(engine)
-    file_store = build_file_store(config)
-    setup_tracing(config.get("tracing"))
+    file_store = build_file_store(settings.storage)
+    setup_tracing(settings.tracing)
 
-    vision = config["vision"]
-    damage = vision.get("damage")
-    vehicle = vision.get("vehicle")
-    cost = config.get("cost", {})
-
+    vision = settings.vision
     stages = [
         LoadPhotosStage(file_store),
         VehicleStage(),
         PartsStage(
             build_part_analyzer(vision),
-            build_vehicle_finder(vehicle) if vehicle else None,
+            build_vehicle_finder(vision.vehicle) if vision.vehicle else None,
         ),
-        DamageStage(build_damage_analyzer(damage) if damage else None),
-        CostStage(
-            session_factory,
-            default_segment=cost.get("default_segment", "mid"),
-            min_confidence=float(cost.get("min_confidence", 0.5)),
-        ),
+        DamageStage(build_damage_analyzer(vision.damage) if vision.damage else None),
+        CostStage(session_factory, settings.cost),
     ]
-    advice_queue = CeleryJobQueue(config["queue"]["broker_url"], ADVISE_TASK)
+    advice_queue = CeleryJobQueue(settings.queue.broker_url, ADVISE_TASK)
     return WorkerServices(
-        config=config,
+        settings=settings,
         engine=engine,
         session_factory=session_factory,
         file_store=file_store,
@@ -199,36 +186,30 @@ def build_worker_services(config: dict) -> WorkerServices:
             stages,
             session_factory,
             then=advice_queue.enqueue,
-            max_attempts=JobSettings.from_config(config).max_attempts,
+            max_attempts=settings.jobs.max_attempts,
         ),
     )
 
 
-def build_advice_services(config: dict) -> AdviceServices:
+def build_advice_services(settings: Settings) -> AdviceServices:
     from src.advice.advisor import Advisor
     from src.advice.rules import RuleBase
     from src.core.tracing import setup_tracing
     from src.llm import build_llm
     from src.pipeline.advice import AdviceStage
 
-    engine = make_engine(config["database"]["url"])
+    engine = make_engine(settings.database.url)
     session_factory = make_session_factory(engine)
-    setup_tracing(config.get("tracing"))
-    advisor = Advisor(
-        build_llm((config.get("llm") or {}).get("advice")), RuleBase(session_factory)
-    )
-    days = (config.get("retention") or {}).get("days")
-    jobs = JobSettings.from_config(config)
+    setup_tracing(settings.tracing)
+    advisor = Advisor(build_llm(settings.llm.advice), RuleBase(session_factory))
     return AdviceServices(
-        config=config,
+        settings=settings,
         engine=engine,
         session_factory=session_factory,
-        file_store=build_file_store(config),
+        file_store=build_file_store(settings.storage),
         runner=PipelineRunner(
             [AdviceStage(advisor, session_factory)],
             session_factory,
-            max_attempts=jobs.max_attempts,
+            max_attempts=settings.jobs.max_attempts,
         ),
-        retention_days=None if days is None else int(days),
-        jobs=jobs,
     )

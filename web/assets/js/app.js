@@ -574,8 +574,7 @@ function drawResult(state) {
 
   const head = h('div', { class: 'page-head' },
     h('h1', {}, data.title || 'Assessment'),
-    h('span', { class: 'muted' }, formatTime(data.created_at)),
-    busy ? null : rerunButton(data));
+    h('span', { class: 'muted' }, formatTime(data.created_at)));
 
   // replaceChildren would print a null as the text "null"
   view.replaceChildren(...[
@@ -589,28 +588,6 @@ function drawResult(state) {
     costCard(data, busy),
     drawFacts(data.lot),
   ].filter(Boolean));
-}
-
-// Runs every step again on the stored photos, with today's prices; the
-// polling starts over through route()
-function rerunButton(data) {
-  const button = h('button', {
-    class: 'button button-secondary',
-    type: 'button',
-    title: 'Run every step again on these photos, with the current prices',
-    onclick: async () => {
-      button.disabled = true;
-      try {
-        await api.rerun(data.id);
-        route();
-      } catch (err) {
-        if (err instanceof SignInRequired) { route(); return; }
-        button.disabled = false;
-        button.closest('.page-head').after(errorBox(err.message));
-      }
-    },
-  }, 'Run again');
-  return button;
 }
 
 function drawViewer(state) {
@@ -737,8 +714,8 @@ function drawViewer(state) {
           onpointerleave: () => setDamageHot(index, false),
         },
         h('span', { class: 'swatch is-damage', style: `background:${damageColor(det.label)}` }),
-        h('span', { class: 'name', title: det.part ? `${det.label} on ${det.part}` : det.label },
-          det.part ? `${det.label} on ${det.part}` : det.label),
+        h('span', { class: 'name', title: det.part ? `${damageLabel(det.label)} on ${det.part}` : damageLabel(det.label) },
+          det.part ? `${damageLabel(det.label)} on ${det.part}` : damageLabel(det.label)),
         h('span', { class: 'conf' }, `${Math.round(det.confidence * 100)}%`));
         return damageRows[index];
       })));
@@ -819,8 +796,17 @@ function showTooltip(tooltip, det, area, color) {
   tooltip.hidden = false;
 }
 
-function damageColor(label) {
-  return reference.damage_colors?.[label] || '#ff4040';
+function damageType(code) {
+  return (reference.damage_types || []).find((type) => type.value === code);
+}
+
+function damageColor(code) {
+  return damageType(code)?.color || '#ff4040';
+}
+
+// The label of a damage type code; an unknown code is shown as it is
+function damageLabel(code) {
+  return damageType(code)?.label ?? code;
 }
 
 function showDamageTooltip(tooltip, det, color) {
@@ -837,7 +823,7 @@ function showDamageTooltip(tooltip, det, color) {
   tooltip.replaceChildren(
     h('div', { class: 'tooltip-title' },
       h('span', { class: 'swatch is-damage', style: `background:${color}` }),
-      h('span', {}, det.label)),
+      h('span', {}, damageLabel(det.label))),
     ...rows.map(([label, value]) => h('div', { class: 'tooltip-row' }, h('span', {}, label), h('span', {}, value))));
   tooltip.hidden = false;
 }
@@ -877,7 +863,7 @@ function damageCard(data, busy) {
         !entry.ambiguous && entry.alike ? h('span', { class: 'cost-flag', title: 'Other photos may show the same part again; the estimate counts only as many as one photo shows' }, 'maybe repeated') : null),
       h('div', { class: 'damage-types' }, entry.damage.map((d) => h('span', { class: 'damage-tag' },
         h('span', { class: 'swatch is-damage', style: `background:${damageColor(d.type)}` }),
-        `${d.type} ${Math.round(d.confidence * 100)}%`))))));
+        `${damageLabel(d.type)} ${Math.round(d.confidence * 100)}%`))))));
   return h('section', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Damage'), body);
 }
 
@@ -896,7 +882,7 @@ function adviceList(title, items, render = (item) => item) {
 
 function adviceCard(data, busy) {
   const result = data.results.advice;
-  if (!result || result.stub) return stageCard('Recommendation', data, 'advice', busy);
+  if (!result) return stageCard('Recommendation', data, 'advice', busy);
 
   const verdict = VERDICTS[result.verdict];
   const given = result.rules || [];
@@ -974,7 +960,7 @@ function costLine(line) {
 
 function costCard(data, busy) {
   const result = data.results.cost;
-  if (!result || result.stub) return stageCard('Repair cost', data, 'cost', busy);
+  if (!result) return stageCard('Repair cost', data, 'cost', busy);
 
   const rate = result.uah_per_usd;
   const total = h('div', { class: 'cost-total' },

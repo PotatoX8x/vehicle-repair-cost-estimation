@@ -1,36 +1,36 @@
 damage,part_kind,min_share,max_share,action,note
-Scratch,,0,,refinish,
-Dent,,0,0.15,repair_light,
-Dent,,0.15,0.35,repair_heavy,
-Dent,,0.35,,replace,
-Dent,Bumper,0,0.2,repair_light,Plastic: large dents are not worth repairing
-Dent,Bumper,0.2,,replace,
-Dent,Wheel,0,,replace,A bent rim is replaced
-Crack,,0,,replace,
-Crack,Bumper,0,0.1,repair_heavy,Small cracks are plastic-welded
-Crack,Bumper,0.1,,replace,
-Glass shatter,Windscreen,0,,replace,
-Glass shatter,Rear glass,0,,replace,
-Glass shatter,Window,0,,replace,
-Broken lamp,Headlight,0,,replace,
-Broken lamp,Rear light,0,,replace,
-Flat tyre,Wheel,0,,replace,Priced as a whole wheel
-Dent,Grille,0,,replace,Not repairable
-Dent,Headlight,0,,replace,Not repairable
-Dent,Rear light,0,,replace,Not repairable
-Dent,Windscreen,0,,replace,Not repairable
-Dent,Rear glass,0,,replace,Not repairable
-Dent,Window,0,,replace,Not repairable
-Dent,License plate,0,,replace,Not repairable
-Scratch,Headlight,0,0.3,repair_light,Polished
-Scratch,Headlight,0.3,,replace,Sealed lens
-Scratch,Rear light,0,0.3,repair_light,Polished
-Scratch,Rear light,0.3,,replace,Sealed lens
-Scratch,Windscreen,0,0.1,repair_light,Polished
-Scratch,Windscreen,0.1,,replace,
-Scratch,Rear glass,0,0.1,repair_light,Polished
-Scratch,Rear glass,0.1,,replace,
-Scratch,Window,0,0.1,repair_light,Polished
-Scratch,Window,0.1,,replace,
-Scratch,Grille,0,,repair_light,Polished
-Scratch,Wheel,0,,repair_light,Rim refurbished
+scratch,,0,,refinish,
+dent,,0,0.15,repair_light,
+dent,,0.15,0.35,repair_heavy,
+dent,,0.35,,replace,
+dent,bumper,0,0.2,repair_light,Plastic: large dents are not worth repairing
+dent,bumper,0.2,,replace,
+dent,wheel,0,,replace,A bent rim is replaced
+crack,,0,,replace,
+crack,bumper,0,0.1,repair_heavy,Small cracks are plastic-welded
+crack,bumper,0.1,,replace,
+glass_shatter,windscreen,0,,replace,
+glass_shatter,rear_glass,0,,replace,
+glass_shatter,window,0,,replace,
+broken_lamp,headlight,0,,replace,
+broken_lamp,rear_light,0,,replace,
+flat_tyre,wheel,0,,replace,Priced as a whole wheel
+dent,grille,0,,replace,Not repairable
+dent,headlight,0,,replace,Not repairable
+dent,rear_light,0,,replace,Not repairable
+dent,windscreen,0,,replace,Not repairable
+dent,rear_glass,0,,replace,Not repairable
+dent,window,0,,replace,Not repairable
+dent,license_plate,0,,replace,Not repairable
+scratch,headlight,0,0.3,repair_light,Polished
+scratch,headlight,0.3,,replace,Sealed lens
+scratch,rear_light,0,0.3,repair_light,Polished
+scratch,rear_light,0.3,,replace,Sealed lens
+scratch,windscreen,0,0.1,repair_light,Polished
+scratch,windscreen,0.1,,replace,
+scratch,rear_glass,0,0.1,repair_light,Polished
+scratch,rear_glass,0.1,,replace,
+scratch,window,0,0.1,repair_light,Polished
+scratch,window,0.1,,replace,
+scratch,grille,0,,repair_light,Polished
+scratch,wheel,0,,repair_light,Rim refurbished

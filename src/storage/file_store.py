@@ -46,7 +46,7 @@ class S3FileStore:
         bucket: str,
         access_key: str,
         secret_key: str,
-        region: str = "us-east-1",
+        region: str,
     ) -> None:
         self.bucket = bucket
         self._client = boto3.client(

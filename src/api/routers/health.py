@@ -39,6 +39,6 @@ def health(services: Annotated[AppServices, Depends(get_services)]) -> HealthRes
     }
     return HealthResponse(
         status="ok" if set(checks.values()) == {"ok"} else "degraded",
-        version=str(services.config.get("api", {}).get("version", "unknown")),
+        version=services.settings.api.version,
         **checks,
     )

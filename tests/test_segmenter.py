@@ -171,7 +171,7 @@ def test_a_class_the_weights_lack_is_rejected(tmp_path):
 
 def test_detections_carry_the_position_the_class_implies(tmp_path):
     classes = {"front_left_light": VehicleClass(
-        "Front left headlight", kind="Headlight", side="left", end="front")}
+        "Front left headlight", kind="headlight", side="left", end="front")}
     segmenter, _ = make_segmenter(
         tmp_path, one_detection_result(), names={2: "front_left_light"}, classes=classes
     )
@@ -179,4 +179,4 @@ def test_detections_carry_the_position_the_class_implies(tmp_path):
     det = segmenter.predict(np.zeros((8, 8, 3), dtype=np.uint8))[0]
 
     assert (det.label, det.kind, det.side, det.end) == (
-        "Front left headlight", "Headlight", "left", "front")
+        "Front left headlight", "headlight", "left", "front")

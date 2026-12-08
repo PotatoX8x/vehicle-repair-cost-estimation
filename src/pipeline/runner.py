@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.core import tracing
 from src.db.models import Assessment
 from src.domain.lot import LotInput
+from src.domain.results import stage_output
 from src.domain.status import STAGE_NAMES, AssessmentStatus, StageStatus
 from src.pipeline.context import PhotoRef, PipelineContext, Stage
 
@@ -24,7 +25,9 @@ class PipelineRunner:
     A runner may cover the first stages only and hand the assessment over for
     the rest, which another process runs with the outputs stored so far. A
     stage whose ``stores_output`` is false keeps its output in the context
-    only, for the stages after it in the same run.
+    only, for the stages after it in the same run. Every output is checked
+    against its model in :mod:`src.domain.results` first, and passed on as
+    JSON values, as another process would read it back.
 
     Jobs are delivered at least once, so a run starts only for an assessment
     that is queued or running, and each delivery is counted: a job that kept
@@ -86,7 +89,7 @@ class PipelineRunner:
             self._update(assessment_id, stage=(stage.name, StageStatus.RUNNING))
             try:
                 with tracing.span(stage.name, "TASK") as step:
-                    output = stage.run(ctx)
+                    output = stage_output(stage.name, stage.run(ctx))
                     # Nested, as MLflow takes a top-level "model" key (the car's
                     # model in the vehicle stage) for the LLM model of the span
                     step.set_outputs({stage.name: tracing.preview(output)})

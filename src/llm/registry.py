@@ -1,15 +1,18 @@
 """Providers by name, and building one from a ``settings.yaml`` block.
 
 A provider module registers its class with :func:`register_provider`; the
-block's ``provider`` key picks it, and its other keys, except ``price`` and
+task's ``provider`` picks it, and its other keys, except ``price`` and
 ``retry``, are the class's keyword arguments. Supporting another provider is
 one more module imported in :mod:`src.llm`.
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING
 
-from src.llm.base import LLMClient, LLMProvider, Price, Retry
+from src.llm.base import LLMClient, LLMProvider
+
+if TYPE_CHECKING:
+    from src.settings import LlmTask
 
 PROVIDERS: dict[str, Callable[..., LLMProvider]] = {}
 
@@ -25,31 +28,15 @@ def register_provider(name: str) -> Callable[[type], type]:
     return register
 
 
-def build_llm(block: dict[str, Any] | None) -> LLMClient | None:
-    """The client a task's settings describe, or ``None`` when it has none.
-
-    Parameters
-    ----------
-    block : dict or None
-        ``provider``, an optional ``price`` (``input`` and ``output`` in US
-        dollars per million tokens), an optional ``retry`` (:class:`Retry`'s
-        fields) and the provider's own options.
-    """
-    if not block:
+def build_llm(task: "LlmTask | None") -> LLMClient | None:
+    """The client a task's settings describe, or ``None`` when it has none."""
+    if task is None:
         return None
-    options = dict(block)
-    name = options.pop("provider", None)
-    if name not in PROVIDERS:
+    if task.provider not in PROVIDERS:
         known = ", ".join(sorted(PROVIDERS)) or "none"
-        raise ValueError(f"Unknown LLM provider '{name}'. Known: {known}.")
-    price = options.pop("price", None)
-    retry = options.pop("retry", None) or {}
+        raise ValueError(f"Unknown LLM provider '{task.provider}'. Known: {known}.")
     return LLMClient(
-        provider=PROVIDERS[name](**options),
-        price=None if price is None else Price(float(price["input"]), float(price["output"])),
-        retry=Retry(
-            attempts=max(1, int(retry.get("attempts", 3))),
-            base_delay=float(retry.get("base_delay", 1.0)),
-            max_delay=float(retry.get("max_delay", 30.0)),
-        ),
+        provider=PROVIDERS[task.provider](**task.options),
+        price=task.price,
+        retry=task.retry,
     )

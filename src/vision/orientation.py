@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src.domain.parts import part_kind
 from src.vision.frame import Frame
 
 # Within this many degrees of a straight front, rear or side view, both sides
@@ -34,65 +35,6 @@ LAMPS_APART = 0.5
 # More than this many degrees off a straight front or rear view, a lone lamp of
 # the near end is the near one: the far one is behind the corner
 LONE_LAMP_NEAR = 45.0
-
-# Which of side and end each part kind is named by. Kinds not listed are unique
-# parts (hood, windscreen, ...) named by their label alone
-PLACED_BY: dict[str, tuple[str, ...]] = {
-    "Wheel": ("side", "end"),
-    "Door": ("side", "end"),
-    "Mirror": ("side",),
-    "Headlight": ("side",),
-    "Rear light": ("side",),
-    "Bumper": ("end",),
-    "Fender": ("side",),
-    "Quarter panel": ("side",),
-    "Rocker panel": ("side",),
-    "Window": ("side", "end"),
-    "License plate": ("end",),
-}
-
-# Which face of the car a part kind sits on: a flank (left or right side) or an
-# end (front or rear face)
-FACE: dict[str, str] = {
-    "Wheel": "flank",
-    "Door": "flank",
-    "Mirror": "flank",
-    "Headlight": "end",
-    "Rear light": "end",
-    "Bumper": "end",
-    "Fender": "flank",
-    "Quarter panel": "flank",
-    "Rocker panel": "flank",
-    "Window": "flank",
-    "License plate": "end",
-}
-
-# Kinds whose end is fixed by what they are, used as front and rear references
-KIND_END: dict[str, str] = {
-    "Hood": "front",
-    "Windscreen": "front",
-    "Headlight": "front",
-    "Rear glass": "rear",
-    "Trunk": "rear",
-    "Rear light": "rear",
-    "Grille": "front",
-    "Fender": "front",
-    "Quarter panel": "rear",
-}
-
-NAMES: dict[str, str] = {
-    "Wheel": "{end} {side} wheel",
-    "Door": "{end} {side} door",
-    "Mirror": "{side} mirror",
-    "Headlight": "front {side} headlight",
-    "Rear light": "rear {side} light",
-    "Bumper": "{end} bumper",
-    "Fender": "front {side} fender",
-    "Quarter panel": "rear {side} quarter panel",
-    "Rocker panel": "{side} rocker panel",
-    "Window": "{end} {side} window",
-    "License plate": "{end} license plate",
-}
 
 CHECKPOINTS = {
     "small": "cropsmallEx03/dino_weight.pt",
@@ -235,7 +177,7 @@ def place(
     orientation : Orientation
         Which way the car faces.
     kind : str
-        Kind of part; see ``FACE``.
+        Code of the part's kind, in ``src.domain.parts.PART_KINDS``.
     side, end : str or None
         What the part's label already says.
 
@@ -254,7 +196,8 @@ def place(
     flank_view = abs(np.sin(a)) > limit  # one flank clearly turned to the camera
     end_view = abs(np.cos(a)) > limit  # one end clearly turned to the camera
 
-    if FACE.get(kind) == "end":
+    on_end_face = part_kind(kind).face == "end"
+    if on_end_face:
         # Lights, bumpers: both corners show while their end faces the camera
         known_side = near_side if not end_view else None
         known_end = near_end if end_view else None
@@ -266,7 +209,6 @@ def place(
     conflict = (side is not None and known_side is not None and side != known_side) or (
         end is not None and known_end is not None and end != known_end
     )
-    on_end_face = FACE.get(kind) == "end"
     if side is None:
         side = known_side
         if side is None and silhouette is not None:
@@ -316,7 +258,7 @@ def place_parts(
             part.centre, silhouette, orientation, part.kind, part.side, part.end
         )
         open_end = part.end is None and place(part.centre, None, orientation, part.kind)[1] is None
-        if open_end and FACE.get(part.kind) == "flank":
+        if open_end and part_kind(part.kind).face == "flank":
             end = None  # settled below, among the photo's parts
         results.append([side, end, conflict])
     if silhouette is not None:
@@ -339,7 +281,7 @@ def place_parts(
 
     groups: dict[tuple[str, str | None], list[int]] = {}
     for index, (part, result) in enumerate(zip(parts, results)):
-        if result[1] is None and FACE.get(part.kind) == "flank":
+        if result[1] is None and part_kind(part.kind).face == "flank":
             groups.setdefault((part.kind, result[0]), []).append(index)
     for members in groups.values():
         ordered = sorted(members, key=lambda i: position(parts[i]))
@@ -377,8 +319,8 @@ def _settle_lamps(
     lamps: dict[str, list[int]] = {}
     for index, part in enumerate(parts):
         by_position = (
-            FACE.get(part.kind) == "end"
-            and "side" in PLACED_BY.get(part.kind, ())
+            part_kind(part.kind).face == "end"
+            and "side" in part_kind(part.kind).placed_by
             and part.side is None
             and place(part.centre, None, orientation, part.kind)[0] is None
         )
@@ -413,13 +355,13 @@ def _settle_lamps(
 
 def part_name(kind: str, side: str | None, end: str | None) -> str | None:
     """ "front left wheel" for a kind placed by side and end; ``None`` while either is unknown."""
-    needs = PLACED_BY.get(kind)
-    if needs is None:
+    entry = part_kind(kind)
+    if not entry.placed_by:
         return None
     values = {"side": side, "end": end}
-    if any(values[key] is None for key in needs):
+    if any(values[key] is None for key in entry.placed_by):
         return None
-    return NAMES[kind].format(**values)
+    return entry.name.format(**values)
 
 
 def object_image(frame: Frame) -> np.ndarray:
