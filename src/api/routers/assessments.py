@@ -348,6 +348,8 @@ def delete_assessment(
     request: Request, assessment_id: uuid.UUID, services: _Services, session: _Session, user: _User
 ) -> Response:
     assessment = _owned(session, assessment_id, user)
+    if assessment.status in (AssessmentStatus.QUEUED, AssessmentStatus.RUNNING):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The assessment is still being processed.")
     try:
         delete_assessments(session, services.file_store, [assessment])
     except Exception as exc:

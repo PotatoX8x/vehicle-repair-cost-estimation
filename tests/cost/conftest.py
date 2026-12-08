@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from src.cost.catalogue import (
+from src.cost.snapshot import (
     Allowance,
     Catalogue,
     Material,

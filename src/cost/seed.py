@@ -33,7 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.cost.catalogue import alternatives
+from src.cost.snapshot import alternatives
 from src.db import catalogue as tables
 from src.domain.lot import DamageZone, OdometerStatus, TitleType
 from src.domain.repair import ACTIONS
@@ -352,7 +352,7 @@ def _header_problems(raw: dict, spec: TableSpec, origin: str, line: int) -> list
 
 
 def _specificity(scope: dict[str, Any]) -> tuple[bool, ...]:
-    """What :attr:`src.cost.catalogue.Scope.rank` compares, from the row's values."""
+    """What :attr:`src.cost.snapshot.Scope.rank` compares, from the row's values."""
     years = scope["year_from"] is not None or scope["year_to"] is not None
     return (bool(scope["trim"]), years, *(bool(scope[f]) for f in ("model", "make", "segment")))
 
@@ -392,7 +392,7 @@ def _same_vehicles(a: dict[str, Any], b: dict[str, Any]) -> bool:
     an end ("amg line" and "line night"). Other trims ("amg line" and "night
     edition") are separate trims as a rule; a line priced from one of them
     for a car whose trim names both says so (see
-    :func:`src.cost.catalogue.passed_over`).
+    :func:`src.cost.snapshot.passed_over`).
     """
     if _specificity(a) != _specificity(b) or not _years_meet(a, b):
         return False

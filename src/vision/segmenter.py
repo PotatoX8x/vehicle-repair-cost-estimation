@@ -5,21 +5,20 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.vision.schemas import Detection, VehicleClass
+from src.settings import DEFAULT_TUNING
+from src.vision.schemas import Detection, ModelClass
 
 logger = logging.getLogger(__name__)
 
 UNKNOWN_LABEL = "Unknown"
 
-# Contour simplification tolerance, as a fraction of the contour perimeter.
-# Keeps outline payloads small without visibly changing their shape
-POLYGON_TOLERANCE = 0.002
-
 
 def simplify_polygon(
-    points: np.ndarray, tolerance: float = POLYGON_TOLERANCE
+    points: np.ndarray, tolerance: float = DEFAULT_TUNING.polygon_tolerance
 ) -> list[tuple[float, float]]:
     """Douglas-Peucker simplification of a contour, rounded to a tenth of a pixel.
+
+    ``tolerance`` is a share of the contour's perimeter.
 
     Contours that would collapse below three vertices are kept as they are.
     """
@@ -46,14 +45,14 @@ def _load_yolo(path: str):
     return YOLO(path)
 
 
-class VehicleSegmenter:
+class YoloSegmenter:
     """A YOLO segmentation model whose detections carry the configured labels.
 
     Parameters
     ----------
     model_path : str or Path
         Path to the YOLO segmentation weights.
-    classes : Mapping[str, VehicleClass]
+    classes : Mapping[str, ModelClass]
         Class name stored in the weights, mapped to how it is reported.
         Classes the model emits but this mapping omits keep the model's own
         name.
@@ -62,6 +61,8 @@ class VehicleSegmenter:
     imgsz : int, optional
         Resolution images are resized to for inference. Should match what the
         model was trained at; a mismatch is logged as a warning.
+    polygon_tolerance : float, optional
+        Outline simplification tolerance, as a share of the outline's perimeter.
     loader : callable, optional
         Loads the weights; tests pass a stub.
 
@@ -77,10 +78,11 @@ class VehicleSegmenter:
     def __init__(
         self,
         model_path: str | Path,
-        classes: Mapping[str, VehicleClass],
+        classes: Mapping[str, ModelClass],
         *,
         conf: float = 0.6,
         imgsz: int = 640,
+        polygon_tolerance: float = DEFAULT_TUNING.polygon_tolerance,
         loader: Callable[[str], object] | None = None,
     ) -> None:
         path = Path(model_path)
@@ -99,10 +101,11 @@ class VehicleSegmenter:
         self.classes = self._resolve_classes(classes)
         self.conf = conf
         self.imgsz = imgsz
+        self.polygon_tolerance = polygon_tolerance
 
         self._warn_on_imgsz_mismatch()
 
-    def _resolve_classes(self, classes: Mapping[str, VehicleClass]) -> dict[int, VehicleClass]:
+    def _resolve_classes(self, classes: Mapping[str, ModelClass]) -> dict[int, ModelClass]:
         """Key every class by model id, looking names up in the weights.
 
         Naming classes rather than numbering them keeps the configuration
@@ -173,7 +176,7 @@ class VehicleSegmenter:
                 Detection(
                     label=self.class_name(class_id),
                     confidence=round(float(confidence), 4),
-                    polygon=simplify_polygon(polygon),
+                    polygon=simplify_polygon(polygon, self.polygon_tolerance),
                     box=tuple(round(float(edge), 1) for edge in box),
                     kind=entry.kind if entry else None,
                     side=entry.side if entry else None,

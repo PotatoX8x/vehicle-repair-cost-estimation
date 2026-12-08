@@ -21,6 +21,12 @@ def create(client) -> str:
     return response.json()["id"]
 
 
+def finish(services, assessment_id: str) -> None:
+    with services.session_factory() as session:
+        session.get(Assessment, uuid.UUID(assessment_id)).status = "done"
+        session.commit()
+
+
 def test_a_password_verifies_against_its_own_hash_only():
     stored = hash_password("s3cret-enough", log_n=4)
 
@@ -154,6 +160,7 @@ def test_someone_elses_assessment_is_not_found(app):
 
 def test_deleting_an_assessment_removes_its_photos_and_estimate(client, services):
     assessment_id = create(client)
+    finish(services, assessment_id)
     with services.session_factory() as session:
         session.add(
             CostEstimate(
@@ -175,6 +182,64 @@ def test_deleting_an_assessment_removes_its_photos_and_estimate(client, services
         assert session.query(Assessment).count() == 0
         assert session.query(CostEstimate).count() == 0
     assert client.get(f"/api/v1/assessments/{assessment_id}").status_code == 404
+
+
+def test_an_assessment_being_processed_cannot_be_deleted(client, services):
+    assessment_id = create(client)
+
+    response = client.delete(f"/api/v1/assessments/{assessment_id}")
+
+    assert response.status_code == 409
+    assert len(services.file_store.objects) == 1
+
+
+def test_the_purge_goes_on_past_a_batch_it_cannot_delete(client, services, monkeypatch):
+    stuck, other = create(client), create(client)
+    month_ago = datetime.now(UTC) - timedelta(days=31)
+    with services.session_factory() as session:
+        for assessment in session.query(Assessment).all():
+            assessment.created_at = month_ago
+        stuck_key = session.get(Assessment, uuid.UUID(stuck)).photos[0].storage_key
+        session.commit()
+    delete = services.file_store.delete
+
+    def refuse_stuck(keys):
+        if stuck_key in keys:
+            raise ConnectionError("storage refused")
+        delete(keys)
+
+    monkeypatch.setattr(services.file_store, "delete", refuse_stuck)
+    monkeypatch.setattr("src.retention.PURGE_BATCH", 1)
+
+    deleted = purge_expired(services.session_factory, services.file_store, days=30)
+
+    assert deleted == 1
+    assert [item["id"] for item in client.get("/api/v1/assessments").json()] == [stuck]
+    assert other not in str(services.file_store.objects)
+
+
+def test_deleting_the_account_removes_its_assessments_files_and_sessions(client, services):
+    finish(services, create(client))
+
+    response = client.request("DELETE", "/api/v1/auth/account", json={"password": PASSWORD})
+
+    assert response.status_code == 204
+    assert services.file_store.objects == {}
+    with services.session_factory() as session:
+        counts = [session.query(table).count() for table in (User, UserSession, Assessment)]
+    assert counts == [0, 0, 0]
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_deleting_the_account_needs_the_password_and_no_run_in_progress(client, services):
+    assessment_id = create(client)
+
+    wrong = client.request("DELETE", "/api/v1/auth/account", json={"password": "not it at all"})
+    busy = client.request("DELETE", "/api/v1/auth/account", json={"password": PASSWORD})
+    finish(services, assessment_id)
+    done = client.request("DELETE", "/api/v1/auth/account", json={"password": PASSWORD})
+
+    assert (wrong.status_code, busy.status_code, done.status_code) == (403, 409, 204)
 
 
 def test_the_purge_deletes_what_is_older_than_the_retention_period(client, services):

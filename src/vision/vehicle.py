@@ -14,21 +14,9 @@ from typing import Any
 
 import numpy as np
 
+from src.settings import DEFAULT_TUNING, FramingTuning
 from src.vision.frame import Frame, polygon_mask
-from src.vision.parts import Segmenter
-
-# Margin added around the vehicle's box, as a share of its width and height, so
-# parts at the edge (mirrors, bumper corners) are not cut off
-MARGIN = 0.08
-
-# A vehicle smaller than this share of the photo is not the subject: the photo
-# is a close-up of a panel and the detector found something in the background
-MIN_AREA = 0.04
-
-# Crop only when the crop would cover less than this share of the photo. Above
-# it the crop gains little resolution, while the part model proved sensitive to
-# the changed framing and lost borderline parts; the mask alone then filters
-MAX_CROP = 0.6
+from src.vision.schemas import Segmenter
 
 
 def prominence(box, width: int, height: int) -> float:
@@ -42,7 +30,7 @@ def prominence(box, width: int, height: int) -> float:
     return area * (1.0 - min(distance, 1.0))
 
 
-def crop_box(box, width: int, height: int, margin: float = MARGIN) -> tuple[int, int, int, int]:
+def crop_box(box, width: int, height: int, margin: float) -> tuple[int, int, int, int]:
     """The vehicle's box grown by ``margin`` on every side, clipped to the photo."""
     x1, y1, x2, y2 = box
     dx, dy = (x2 - x1) * margin, (y2 - y1) * margin
@@ -63,11 +51,19 @@ class VehicleFinder:
         A general instance segmentation model that knows vehicles.
     labels : Iterable[str]
         Labels (as the segmenter reports them) that count as vehicles.
+    tuning : FramingTuning
+        Thresholds for the subject, its crop and what lies on it.
     """
 
-    def __init__(self, segmenter: Segmenter, labels: Iterable[str]) -> None:
+    def __init__(
+        self,
+        segmenter: Segmenter,
+        labels: Iterable[str],
+        tuning: FramingTuning = DEFAULT_TUNING.framing,
+    ) -> None:
         self._segmenter = segmenter
         self._labels = frozenset(labels)
+        self._tuning = tuning
 
     def frame(self, image: np.ndarray, scale: float = 1.0) -> tuple[Frame, dict[str, Any] | None]:
         """Frame the subject vehicle of one photo.
@@ -99,17 +95,18 @@ class VehicleFinder:
 
         subject = max(vehicles, key=lambda d: prominence(d.box, width, height))
         x1, y1, x2, y2 = subject.box
-        if (x2 - x1) * (y2 - y1) < MIN_AREA * width * height:
+        if (x2 - x1) * (y2 - y1) < self._tuning.min_area * width * height:
             return Frame.whole(image, scale), None
 
-        cx1, cy1, cx2, cy2 = crop_box(subject.box, width, height)
-        if (cx2 - cx1) * (cy2 - cy1) >= MAX_CROP * width * height:
+        cx1, cy1, cx2, cy2 = crop_box(subject.box, width, height, self._tuning.margin)
+        if (cx2 - cx1) * (cy2 - cy1) >= self._tuning.max_crop * width * height:
             cx1, cy1, cx2, cy2 = 0, 0, width, height
         frame = Frame(
             image=image[cy1:cy2, cx1:cx2],
             origin=(cx1, cy1),
             scale=scale,
             mask=polygon_mask(subject.polygon, (cx1, cy1), (cx2 - cx1, cy2 - cy1)),
+            min_inside=self._tuning.min_inside,
         )
         whole = Frame.whole(image, scale)
         return frame, {

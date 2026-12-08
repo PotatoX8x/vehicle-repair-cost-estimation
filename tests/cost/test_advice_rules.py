@@ -45,12 +45,15 @@ def test_a_rule_applies_to_lots_of_its_country_that_meet_its_condition(sessions)
         rule("PL-ALL", country="PL", topic="customs"),
     )
 
-    junk = LotInput(title_type="parts_only", secondary_damage="water_flood")
+    junk = LotInput(
+        title_type="parts_only", secondary_damage="water_flood", destination_country="UA"
+    )
     clean = LotInput(title_type="clean", destination_country="UA")
 
     assert codes(rules(junk)) == ["UA-ALL", "UA-JUNK", "UA-FLOOD"]
     assert codes(rules(clean)) == ["UA-ALL"]
     assert codes(rules(LotInput(destination_country="US"))) == []
+    assert codes(rules(LotInput())) == []
 
 
 def test_the_shipped_rules_cover_every_title_type_for_ukraine(sessions):
@@ -61,7 +64,7 @@ def test_the_shipped_rules_cover_every_title_type_for_ukraine(sessions):
 
     for title in ("clean", "salvage", "rebuilt", "certificate_of_destruction", "non_repairable",
                   "parts_only", "junk", "bill_of_sale", "other", "unknown"):
-        topics = [r["topic"] for r in rules(LotInput(title_type=title))]
+        topics = [r["topic"] for r in rules(LotInput(title_type=title, destination_country="UA"))]
         assert topics.count("title") == 1, title
 
 
@@ -73,7 +76,7 @@ def test_the_template_quotes_title_and_registration_rules_and_keeps_every_rule(s
         rule("UA-DUTY", topic="customs"),
     )
 
-    result = Advisor(None, rules).advise(LotInput(title_type="junk"), {})
+    result = Advisor(None, rules).advise(LotInput(title_type="junk", destination_country="UA"), {})
 
     assert [n["rule_id"] for n in result["registration_notes"]] == ["UA-EXPERT", "UA-JUNK"]
     assert codes(result["rules"]) == ["UA-DUTY", "UA-EXPERT", "UA-JUNK"]

@@ -1,4 +1,5 @@
-"""Deleting assessments: on request, and once they pass the retention period.
+"""Deleting assessments: on request, with their account, and once they pass
+the retention period.
 
 An assessment goes with everything it owns: its photo files, its rows and,
 through the foreign keys, its photos and cost estimate. Files are deleted
@@ -14,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.auth.sessions import purge_expired_sessions
-from src.db.models import Assessment
+from src.db.models import Assessment, User
 from src.storage.file_store import FileStore
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,15 @@ def delete_assessments(
     session.commit()
 
 
+def delete_account(session: Session, file_store: FileStore, user: User) -> None:
+    """Delete the user's assessments with their files, then the user and their
+    sessions, and commit."""
+    owned = session.scalars(select(Assessment).where(Assessment.owner_id == user.id)).all()
+    delete_assessments(session, file_store, owned)
+    session.delete(user)
+    session.commit()
+
+
 def purge_expired(
     sessions: sessionmaker[Session],
     file_store: FileStore,
@@ -43,17 +53,30 @@ def purge_expired(
 ) -> int:
     """Delete assessments older than ``days`` (none when it is None) and
     sign-in sessions past their expiry. Returns the number of assessments
-    deleted."""
+    deleted.
+
+    A batch that cannot be deleted, as when storage refuses its files, is
+    logged and left for the next run, and the purge goes on with the rest.
+    """
     cutoff = (now or datetime.now(UTC)) - timedelta(days=days or 0)
     deleted = 0
+    failed: set = set()
     while days is not None:
         with sessions() as session:
             batch = session.scalars(
-                select(Assessment).where(Assessment.created_at < cutoff).limit(PURGE_BATCH)
+                select(Assessment)
+                .where(Assessment.created_at < cutoff, Assessment.id.not_in(failed))
+                .limit(PURGE_BATCH)
             ).all()
             if not batch:
                 break
-            delete_assessments(session, file_store, batch)
+            try:
+                delete_assessments(session, file_store, batch)
+            except Exception:
+                ids = [assessment.id for assessment in batch]
+                logger.exception("Could not purge %d assessment(s): %s", len(ids), ids)
+                failed.update(ids)
+                continue
             deleted += len(batch)
     with sessions() as session:
         ended = purge_expired_sessions(session)

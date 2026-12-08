@@ -33,9 +33,18 @@ class PipelineContext:
     photos: list[PhotoRef]
     images: dict[uuid.UUID, LoadedPhoto] = field(default_factory=dict)
     results: dict[str, Any] = field(default_factory=dict)
+    # Stages recorded as skipped, in this run or an earlier part of it
+    skipped: set[str] = field(default_factory=set)
+
+
+class StageSkipped(Exception):
+    """Raised by a stage that cannot run as configured; the runner records it
+    skipped, without output, and carries on."""
 
 
 class Stage(Protocol):
     name: str
+    # Stages whose output it reads: it is skipped when one of them was
+    needs: tuple[str, ...]
 
     def run(self, ctx: PipelineContext) -> Any: ...

@@ -156,6 +156,11 @@ vision:
       - {model: lamp_broken, type: broken_lamp, name: Broken lamp, color: [200, 80, 255], parts: [headlight, rear_light]}
       - {model: tire_flat, type: flat_tyre, name: Flat tyre, color: [120, 255, 80], parts: [wheel]}
 
+  # Thresholds of the framing, part naming and damage heuristics, each with its
+  # default and meaning in VisionTuning (src/settings.py). Set one here only to
+  # override it, e.g. {damage: {min_on_part: 0.2}}
+  tuning: {}
+
 logging:
   level: ${LOG_LEVEL:-info}
   rich_tracebacks: true

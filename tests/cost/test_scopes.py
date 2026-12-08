@@ -4,9 +4,10 @@ from decimal import Decimal
 
 import pytest
 
-from src.cost.catalogue import Material, Rate, Scope, Vehicle, most_specific
 from src.cost.engine import estimate, price_action, price_part
+from src.cost.snapshot import Material, Rate, Scope, Vehicle, most_specific
 from src.domain.lot import LotInput
+from src.domain.messages import Code, message
 from tests.cost.conftest import MID, PREMIUM, make_catalogue, price, rule, time, usd
 
 A_CLASS = Scope(
@@ -101,7 +102,7 @@ def test_a_price_spans_every_variant_of_the_part():
 
     assert line.parts == (350, 1900)
     assert line.variants == ["halogen", "multibeam LED"]
-    assert "Price spans halogen or multibeam LED" in line.notes
+    assert message(Code.PRICE_VARIANTS, variants=["halogen", "multibeam LED"]) in line.notes
     assert line.scope == A_CLASS
 
 
@@ -125,7 +126,7 @@ def test_a_missing_oem_quality_is_noted():
 
     line = price_action("replace", "door", A200, catalogue)
 
-    assert "OEM not available; used and aftermarket only" in line.notes
+    assert message(Code.NO_OEM) in line.notes
     assert line.complete
 
 
@@ -143,7 +144,7 @@ def test_an_import_markup_raises_its_own_scopes_prices_and_lead_times_add_up():
 
     assert line.parts == (Decimal(130), Decimal(650))
     assert line.lead_time_days == 45
-    assert "Parts shipped from abroad: +30% (Dodge Charger)" in line.notes
+    assert message(Code.SHIPPED_FROM_ABROAD, percent=30, scope="Dodge Charger") in line.notes
     assert line.scope == CHARGER
     assert (
         estimate(
@@ -173,7 +174,11 @@ def test_a_repair_becomes_a_replacement_when_that_is_cheaper():
     line = price_part(damaged("door", "dent", share=0.2), catalogue, Vehicle("mid"), 0.5)
 
     assert line.action == "replace"
-    assert line.reason.startswith("Replace: dent covering 20% of the part; cheaper than a heavy")
+    repair = price_action("repair_heavy", "door", Vehicle("mid"), catalogue)
+    assert line.reason == message(
+        Code.REPLACE_CHEAPER,
+        damage="dent", percent=20, repair="repair_heavy", repair_usd=round(repair.expected),
+    )
 
 
 def test_a_repair_stays_when_replacing_costs_more(catalogue):
@@ -244,7 +249,10 @@ def test_a_repair_that_cannot_be_priced_becomes_a_replacement():
     line = price_part(damaged("headlight", "dent", share=0.05), catalogue, Vehicle("mid"), 0.5)
 
     assert line.action == "replace"
-    assert line.reason.endswith("a light repair of a headlight cannot be priced")
+    assert line.reason == message(
+        Code.REPLACE_AS_REPAIR_UNPRICED,
+        damage="dent", percent=5, repair="repair_light", kind="headlight",
+    )
     assert line.high > 0
 
 
@@ -288,7 +296,7 @@ def test_an_import_markup_leaves_prices_from_other_scopes_as_they_are():
     door = price_action("replace", "door", charger, catalogue)
 
     assert door.parts == (100, 200)
-    assert not any(note.startswith("Parts shipped") for note in door.notes)
+    assert not any(note["code"] == Code.SHIPPED_FROM_ABROAD for note in door.notes)
     assert price_action("replace", "bumper", charger, catalogue).parts == (390, 520)
 
 
@@ -300,7 +308,7 @@ def test_a_price_picked_between_two_equally_specific_scopes_says_so():
                 price("bumper", 500, 600, scope=AMG_LINE)],
     )
     both = car("Mercedes-Benz", "A-Class", 2021, "A 200 AMG Line Night Edition")
-    note = "The car matches AMG Line and Night Edition equally; AMG Line is used"
+    note = message(Code.SCOPES_TIE, used="AMG Line", others=["Night Edition"])
 
     door = price_action("replace", "door", both, catalogue)
 

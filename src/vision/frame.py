@@ -6,8 +6,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-# Share of a detection's area that must lie on the subject's mask to be kept
-MIN_INSIDE = 0.5
+from src.settings import DEFAULT_TUNING
 
 
 def polygon_mask(polygon, origin: tuple[int, int], size: tuple[int, int]) -> np.ndarray:
@@ -44,12 +43,15 @@ class Frame:
         Analysis image size divided by the stored photo's size.
     mask : np.ndarray or None
         Subject vehicle's mask in window pixels; ``None`` keeps everything.
+    min_inside : float
+        Share of a detection's area that must lie on the mask to be kept.
     """
 
     image: np.ndarray
     origin: tuple[int, int] = (0, 0)
     scale: float = 1.0
     mask: np.ndarray | None = None
+    min_inside: float = DEFAULT_TUNING.framing.min_inside
 
     @classmethod
     def whole(cls, image: np.ndarray, scale: float = 1.0) -> "Frame":
@@ -76,7 +78,7 @@ class Frame:
         area = int(own.sum())
         if area == 0:
             return True
-        return (own & self.mask).sum() / area >= MIN_INSIDE
+        return (own & self.mask).sum() / area >= self.min_inside
 
     def at_edge(self, box, margin: float = 2.0) -> bool:
         """Whether a box (in window pixels) touches the window's border.

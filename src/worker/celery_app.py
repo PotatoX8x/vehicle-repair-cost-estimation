@@ -19,6 +19,8 @@ from src.jobs.queue import RUN_ASSESSMENT_TASK, make_celery
 from src.settings import load_settings
 from src.worker.lazy import lazy
 
+# Celery's -A imports this module and takes its app, so the settings are read
+# and logging is set up on import
 _settings = load_settings()
 setup_logging(_settings.logging)
 

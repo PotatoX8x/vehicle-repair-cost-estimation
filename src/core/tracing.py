@@ -27,6 +27,7 @@ PROVIDER = "mlflow.llm.provider"
 TOKEN_USAGE = "mlflow.chat.tokenUsage"
 COST = "mlflow.llm.cost"
 
+# Process-wide, as MLflow's own tracking state is
 _enabled = False
 
 

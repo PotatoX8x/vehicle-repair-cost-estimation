@@ -8,11 +8,15 @@ import os
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
 ROOT = Path(__file__).resolve().parents[1]
+OWNER = text(
+    "INSERT INTO users (id, email, password_hash, is_active, created_at) "
+    "VALUES (:id, 'owner@example.com', '-', true, now())"
+)
 
 
 @pytest.fixture
@@ -181,8 +185,10 @@ def test_0009_turns_labels_into_codes_everywhere_and_back(alembic):
     command, config = alembic
     command.upgrade(config, "0008")
     engine = create_engine(URL)
+    owner_id = uuid.uuid4()
     with engine.begin() as db:
         db.execute(text("INSERT INTO part_kinds VALUES ('Rear light', false)"))
+        db.execute(OWNER, {"id": owner_id})
         db.execute(text("INSERT INTO price_sources (id, code, title) VALUES (1, 's', 'S')"))
         db.execute(text(
             "INSERT INTO part_prices (part_kind, quality, min_usd, max_usd, source_id, "
@@ -202,7 +208,8 @@ def test_0009_turns_labels_into_codes_everywhere_and_back(alembic):
     }
     with make_session_factory(engine)() as session:
         session.add(Assessment(
-            id=assessment_id, status="done", stages={}, lot={}, results=results
+            id=assessment_id, owner_id=owner_id, status="done", stages={}, lot={},
+            results=results,
         ))
         session.flush()
         session.add(CostEstimate(
@@ -245,3 +252,174 @@ def test_0009_turns_labels_into_codes_everywhere_and_back(alembic):
     }
     assert restored[4] == results
     assert tuple(restored[3]) == ("Rear light", ["Broken lamp"])
+
+
+def test_0010_keeps_stored_text_as_text_messages_and_back(alembic):
+    import json
+    import uuid
+
+    from sqlalchemy import text
+
+    command, config = alembic
+    command.upgrade(config, "0009")
+    engine = create_engine(URL)
+    assessment_id, estimate, owner_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    advice = {"source": "template", "note": "No language model is set up."}
+    with engine.begin() as db:
+        db.execute(OWNER, {"id": owner_id})
+        db.execute(
+            text(
+                "INSERT INTO assessments (id, owner_id, status, stages, lot, results, "
+                "attempts, created_at, updated_at) VALUES (:id, :owner, 'done', '{}', '{}', "
+                ":results, 0, now(), now())"
+            ),
+            {"id": assessment_id, "owner": owner_id, "results": json.dumps({"advice": advice})},
+        )
+        db.execute(
+            text(
+                "INSERT INTO cost_estimates (id, assessment_id, segment, segment_basis, "
+                "low_usd, expected_usd, high_usd, priced_on, warnings, created_at) VALUES "
+                "(:estimate, :id, 'mid', 'default', 0, 0, 0, '2026-12-08', "
+                "'[\"Lada is not in the catalogue\"]', now())"
+            ),
+            {"estimate": estimate, "id": assessment_id},
+        )
+        db.execute(
+            text(
+                "INSERT INTO cost_lines (estimate_id, position, damage, action, parts_low_usd, "
+                "parts_high_usd, labour_hours_low, labour_hours_high, labour_low_usd, "
+                "labour_high_usd, paint_low_usd, paint_high_usd, low_usd, high_usd, assumed, "
+                "uncertain, reason, notes, sources, variants) VALUES (:estimate, 0, '[]', "
+                "'replace', "
+                "0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false, 'Replace: dent', "
+                "'[\"No OEM\", \"Price spans a or b\"]', '[]', '[]')"
+            ),
+            {"estimate": estimate},
+        )
+
+    def stored():
+        with engine.connect() as db:
+            return (
+                tuple(db.execute(text("SELECT reason, notes FROM cost_lines")).one()),
+                db.execute(text("SELECT warnings FROM cost_estimates")).scalar_one(),
+                db.execute(text("SELECT results -> 'advice' -> 'note' FROM assessments"))
+                .scalar_one(),
+            )
+
+    before = stored()
+    command.upgrade(config, "head")
+    upgraded = stored()
+    command.downgrade(config, "0009")
+    restored = stored()
+    engine.dispose()
+
+    def message(value):
+        return {"code": "text", "params": {"text": value}}
+
+    assert upgraded == (
+        (message("Replace: dent"), [message("No OEM"), message("Price spans a or b")]),
+        [message("Lada is not in the catalogue")],
+        message("No language model is set up."),
+    )
+    assert restored == before
+
+
+def test_0011_deletes_assessments_without_an_owner(alembic):
+    import uuid
+
+    command, config = alembic
+    command.upgrade(config, "0010")
+    engine = create_engine(URL)
+    owner_id = uuid.uuid4()
+    with engine.begin() as db:
+        db.execute(OWNER, {"id": owner_id})
+        for owner in (owner_id, None):
+            db.execute(
+                text(
+                    "INSERT INTO assessments (id, owner_id, status, stages, lot, results, "
+                    "attempts, created_at, updated_at) VALUES (:id, :owner, 'done', '{}', "
+                    "'{}', '{}', 0, now(), now())"
+                ),
+                {"id": uuid.uuid4(), "owner": owner},
+            )
+
+    command.upgrade(config, "head")
+    with engine.connect() as db:
+        owners = db.execute(text("SELECT owner_id FROM assessments")).scalars().all()
+    engine.dispose()
+
+    assert owners == [owner_id]
+
+
+def test_0012_drops_the_stub_fields_and_skips_a_damage_stage_without_a_model(alembic):
+    import json
+    import uuid
+
+    command, config = alembic
+    command.upgrade(config, "0011")
+    engine = create_engine(URL)
+    owner_id = uuid.uuid4()
+    vehicle = {"stub": True, "note": "VIN decoding is not implemented yet; using the entered "
+               "fields.", "vin": None, "make": "Ford"}
+    damage = {"stub": True, "note": "No damage model is configured (vision.damage in "
+              "settings.yaml).", "damaged_parts": []}
+    results = {
+        "photos": [{"photo_id": "a", "view": "exterior", "usable": True}],
+        "vehicle": vehicle,
+        "damage": damage,
+    }
+    stages = {"photos": "done", "vehicle": "done", "damage": "done"}
+    with engine.begin() as db:
+        db.execute(OWNER, {"id": owner_id})
+        db.execute(
+            text(
+                "INSERT INTO assessments (id, owner_id, status, stages, lot, results, "
+                "attempts, created_at, updated_at) VALUES (:id, :owner, 'done', :stages, "
+                "'{}', :results, 0, now(), now())"
+            ),
+            {
+                "id": uuid.uuid4(),
+                "owner": owner_id,
+                "stages": json.dumps(stages),
+                "results": json.dumps(results),
+            },
+        )
+
+    def stored():
+        with engine.connect() as db:
+            return tuple(db.execute(text("SELECT results, stages FROM assessments")).one())
+
+    command.upgrade(config, "head")
+    upgraded = stored()
+    command.downgrade(config, "0011")
+    restored = stored()
+    engine.dispose()
+
+    assert upgraded == (
+        {"photos": [{"photo_id": "a"}], "vehicle": {"vin": None, "make": "Ford"}},
+        {**stages, "damage": "skipped"},
+    )
+    assert restored == (results, stages)
+
+
+def test_0013_refuses_a_status_outside_the_list(alembic):
+    import uuid
+
+    from sqlalchemy.exc import IntegrityError
+
+    command, config = alembic
+    command.upgrade(config, "head")
+    engine = create_engine(URL)
+    owner_id = uuid.uuid4()
+    with engine.begin() as db:
+        db.execute(OWNER, {"id": owner_id})
+    with pytest.raises(IntegrityError, match="assessments_status_check"), engine.begin() as db:
+        db.execute(
+            text(
+                "INSERT INTO assessments (id, owner_id, status, stages, lot, results, "
+                "attempts, created_at, updated_at) VALUES (:id, :owner, 'paused', '{}', "
+                "'{}', '{}', 0, now(), now())"
+            ),
+            {"id": uuid.uuid4(), "owner": owner_id},
+        )
+    engine.dispose()

@@ -142,7 +142,8 @@ class LotInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     vin: str | None = Field(default=None, description="17-character VIN.")
-    year: int | None = Field(default=None, ge=1950, le=date.today().year + 2)
+    # At most two model years ahead of the day it is checked
+    year: int | None = Field(default=None, ge=1950)
     make: str | None = Field(default=None, max_length=40)
     model: str | None = Field(default=None, max_length=60)
     trim: str | None = Field(default=None, max_length=60)
@@ -178,7 +179,9 @@ class LotInput(BaseModel):
     )
     description: str | None = Field(default=None, max_length=5000)
 
-    destination_country: str = Field(default="UA", pattern=r"^[A-Z]{2}$")
+    # ISO 3166 code of the country the car is to be registered in; without
+    # one, no registration rules apply
+    destination_country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
     @field_validator("vin", mode="before")
     @classmethod
@@ -189,6 +192,14 @@ class LotInput(BaseModel):
                 return None
             if not _VIN.fullmatch(value):
                 raise ValueError("VIN must be 17 characters: digits and letters except I, O, Q.")
+        return value
+
+    @field_validator("year")
+    @classmethod
+    def _not_far_ahead(cls, value: int | None) -> int | None:
+        latest = date.today().year + 2
+        if value is not None and value > latest:
+            raise ValueError(f"Year must be {latest} or earlier.")
         return value
 
     @field_validator("make", "model", "trim", "lot_number", "description", "reference_url",
@@ -211,3 +222,16 @@ class LotInput(BaseModel):
         """Short vehicle name such as ``2019 Toyota Camry SE``, or ``""``."""
         parts = [str(self.year) if self.year else None, self.make, self.model, self.trim]
         return " ".join(part for part in parts if part)
+
+
+def lot_values(lot: LotInput, condition: str) -> set[str]:
+    """The values of a lot field as catalogue conditions name them; ``damage`` is the
+    primary and the secondary damage."""
+    if condition == "damage":
+        return {z.value for z in (lot.primary_damage, lot.secondary_damage) if z is not None}
+    value = getattr(lot, condition, None)
+    if value is None:
+        return set()
+    if isinstance(value, bool):
+        return {"true" if value else "false"}
+    return {str(getattr(value, "value", value))}

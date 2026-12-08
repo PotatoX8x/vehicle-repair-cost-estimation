@@ -5,9 +5,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.cost.engine import lot_values
 from src.db.catalogue import AdviceRule
-from src.domain.lot import LotInput
+from src.domain.lot import LotInput, lot_values
 
 
 def applies(rule: AdviceRule, lot: LotInput) -> bool:
@@ -41,6 +40,8 @@ class RuleBase:
         self._sessions = sessions
 
     def __call__(self, lot: LotInput) -> list[dict[str, Any]]:
+        if lot.destination_country is None:
+            return []
         with self._sessions() as session:
             rules = session.scalars(
                 select(AdviceRule)

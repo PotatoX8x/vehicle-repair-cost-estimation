@@ -68,5 +68,9 @@ class NewAccount(Credentials):
     password: str = Field(min_length=passwords.MIN_LENGTH, max_length=passwords.MAX_LENGTH)
 
 
+class PasswordCheck(BaseModel):
+    password: str = Field(max_length=passwords.MAX_LENGTH)
+
+
 class UserRead(BaseModel):
     email: str

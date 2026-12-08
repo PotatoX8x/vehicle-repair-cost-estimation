@@ -271,6 +271,84 @@ class DamageSettings(DetectorSettings):
     classes: Annotated[list[DamageClass], AfterValidator(_unique_models)] = Field(min_length=1)
 
 
+class FramingTuning(Block):
+    # Margin added around the vehicle's box, as a share of its width and height,
+    # so parts at the edge (mirrors, bumper corners) are not cut off
+    margin: float = Field(0.08, ge=0)
+    # A vehicle smaller than this share of the photo is not the subject: the photo
+    # is a close-up of a panel and the detector found something in the background
+    min_area: float = Field(0.04, ge=0, le=1)
+    # Crop only when the crop would cover less than this share of the photo. Above
+    # it the crop gains little resolution, while the part model proved sensitive
+    # to the changed framing and lost borderline parts; the mask alone then filters
+    max_crop: float = Field(0.6, gt=0, le=1)
+    # Share of a detection's area that must lie on the subject's mask to be kept
+    min_inside: float = Field(0.5, ge=0, le=1)
+
+
+class OrientationTuning(Block):
+    # Within this many degrees of a straight front, rear or side view, both sides
+    # (or both ends) of the car are in view and a part's position decides
+    both_visible: float = Field(15.0, ge=0, le=45)
+    # Lamps of one end with a gap across the car wider than this share of the
+    # narrower one are on two sides; closer, they are units of one lamp
+    lamps_apart: float = Field(0.5, ge=0)
+    # More than this many degrees off a straight front or rear view, a lone lamp
+    # of the near end is the near one: the far one is behind the corner
+    lone_lamp_near: float = Field(45.0, ge=0, le=90)
+    # A nose shorter than this in the photo (a unit vector foreshortened; within
+    # about 17 degrees of the front or rear at eye level) means a nearly head-on
+    # view, where the end face is most of the silhouette and all of it is the
+    # reference for left and right
+    head_on_nose: float = Field(0.3, ge=0, le=1)
+    # Share of the silhouette's length, at the near end, taken as the end face
+    end_band: float = Field(0.2, gt=0, le=1)
+    # Share of the silhouette cut off at each end when finding its nose and tail,
+    # so a stray pixel of the mask does not move the midpoint
+    length_trim: float = Field(0.02, ge=0, lt=0.5)
+
+
+class DamageTuning(Block):
+    # Share of a damage's own area that must lie on a part for it to be attached.
+    # Below this the damage sits mostly on something the part model did not find
+    # (a sill, a pillar, the background) and is reported without a part
+    min_on_part: float = Field(0.15, ge=0, le=1)
+    # Part detections sharing at least this share of the smaller one's pixels are
+    # one piece found twice and are measured together
+    same_piece: float = Field(0.5, gt=0, le=1)
+    # Same-named part detections no further apart than this share of the smaller
+    # one's shorter side are pieces or units of one part
+    near: float = Field(0.25, ge=0)
+    # Below this length of the car's left in the photo (a unit vector
+    # foreshortened; within about 20 degrees of a straight side view at eye
+    # level) the car's width hardly shows, and perspective rather than the side
+    # decides where a far part lies
+    min_width_shown: float = Field(0.35, ge=0, le=1)
+    # A named piece smaller than this share of the largest piece chained with it,
+    # lying beside it towards the far side, is kept apart from it: most likely the
+    # far part of that name showing beside the near one (a far wheel under the
+    # car), not a piece of the near part
+    sliver: float = Field(0.1, ge=0, le=1)
+
+
+class VisionTuning(Block):
+    """Hand-tuned thresholds of the vision heuristics, for ablations."""
+
+    # Photos are shrunk to this longest side before analysis. Auction photos are
+    # usually smaller already; this caps memory for the occasional 12 MP upload
+    max_side: int = Field(2048, gt=0)
+    # Outline simplification tolerance, as a share of the outline's perimeter.
+    # Keeps outlines small without visibly changing their shape
+    polygon_tolerance: float = Field(0.002, ge=0)
+    framing: FramingTuning = Field(default_factory=FramingTuning)
+    orientation: OrientationTuning = Field(default_factory=OrientationTuning)
+    damage: DamageTuning = Field(default_factory=DamageTuning)
+
+
+# The values code run without settings (tests, notebooks) uses
+DEFAULT_TUNING = VisionTuning()
+
+
 class VisionSettings(Block):
     # Without it, the whole photo is analysed
     vehicle: VehicleSettings | None = None
@@ -279,6 +357,7 @@ class VisionSettings(Block):
     parts: PartsSettings
     # Without it, the damage stage is skipped
     damage: DamageSettings | None = None
+    tuning: VisionTuning = Field(default_factory=VisionTuning)
 
     def part_kinds(self) -> set[str]:
         """Kinds the part classes report and the damage classes are tied to."""

@@ -6,10 +6,10 @@ import uuid
 import numpy as np
 import pytest
 
-from src.pipeline.context import LoadedPhoto, PhotoRef, PipelineContext
+from src.pipeline.context import LoadedPhoto, PhotoRef, PipelineContext, StageSkipped
 from src.pipeline.stages import DamageStage
+from src.settings import DEFAULT_TUNING
 from src.vision.damage import (
-    MIN_ON_PART,
     DamageAnalyzer,
     locate,
     part_instances,
@@ -70,9 +70,17 @@ def test_damage_mostly_off_every_part_is_not_attached():
     # Only the last 5 of 100 columns lie on the door
     placed = locate(square(95, 0, 195, 20), (95, 0, 195, 20), parts)
 
-    assert placed["on_part"] < MIN_ON_PART
+    assert placed["on_part"] < DEFAULT_TUNING.damage.min_on_part
     assert placed["part"] is None
     assert placed["part_index"] is None
+
+
+def test_a_lower_min_on_part_attaches_damage_mostly_off_the_part():
+    parts = [part("door", (0, 0, 100, 100))]
+
+    placed = locate(square(95, 0, 195, 20), (95, 0, 195, 20), parts, min_on_part=0.01)
+
+    assert placed["part"] == "door"
 
 
 def test_a_damage_type_prefers_the_part_it_belongs_to():
@@ -231,16 +239,25 @@ def test_an_empty_photo_set_summarises_to_nothing():
 def context_with(parts):
     photo = PhotoRef(uuid.uuid4(), "p.jpg")
     ctx = PipelineContext(uuid.uuid4(), lot=None, photos=[photo])
-    ctx.images[photo.id] = LoadedPhoto(np.zeros((100, 100, 3), np.uint8), 1.0)
-    ctx.results["parts"] = [{"photo_id": str(photo.id), "detections": parts}]
+    image = np.zeros((100, 100, 3), np.uint8)
+    ctx.images[photo.id] = LoadedPhoto(image, 1.0, Frame.whole(image))
+    ctx.results["parts"] = [
+        {"photo_id": str(photo.id), "detections": parts, "orientation": None}
+    ]
     return ctx
 
 
-def test_without_a_model_the_stage_is_a_stub():
-    result = DamageStage().run(context_with([]))
+def test_without_a_model_the_stage_is_skipped():
+    with pytest.raises(StageSkipped):
+        DamageStage().run(context_with([]))
 
-    assert result["stub"] is True
-    assert result["damaged_parts"] == []
+
+def test_the_stage_refuses_a_photo_the_parts_stage_did_not_frame():
+    ctx = context_with([])
+    next(iter(ctx.images.values())).frame = None
+
+    with pytest.raises(RuntimeError, match="did not analyse"):
+        DamageStage(DamageAnalyzer(FakeSegmenter([]))).run(ctx)
 
 
 def test_the_stage_places_damage_on_the_parts_of_the_same_photo():
@@ -249,7 +266,6 @@ def test_the_stage_places_damage_on_the_parts_of_the_same_photo():
 
     result = DamageStage(DamageAnalyzer(segmenter)).run(ctx)
 
-    assert "stub" not in result
     assert result["photos"][0]["detections"][0]["part"] == "hood"
     assert result["damaged_parts"][0]["part"] == "hood"
     assert result["damaged_parts"][0]["damage"][0]["type"] == "dent"

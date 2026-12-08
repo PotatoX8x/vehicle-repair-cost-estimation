@@ -18,7 +18,7 @@ development database.
 - `src/db/migrations/versions/*.py`: the Alembic migrations, oldest first.
 - `src/cost/seed.py`: the CSV row models and `TABLES`, each table's natural key
   and references.
-- `src/cost/catalogue.py` and `src/cost/engine.py`: how rows are loaded and
+- `src/cost/snapshot.py` and `src/cost/engine.py`: how rows are loaded and
   matched (the latest `valid_from` per key, the most specific vehicle scope).
 - `src/cost/records.py`: how an estimate is stored.
 - `costs/seed/*.csv`: the seed data.

@@ -25,7 +25,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from src.cost.catalogue import (
+from src.cost.money import cents
+from src.cost.snapshot import (
     Allowance,
     Catalogue,
     Price,
@@ -38,18 +39,10 @@ from src.cost.catalogue import (
     passed_over,
     starts_with,
 )
-from src.cost.money import cents
-from src.domain.lot import DamageZone, LotInput
-from src.domain.parts import spoken
-from src.domain.repair import SEVERITY, Action
+from src.domain.lot import DamageZone, LotInput, lot_values
+from src.domain.messages import Code, message
+from src.domain.repair import SEVERITY
 from src.settings import CostSettings
-
-ACTION_TEXT = {
-    Action.REPLACE: "replace",
-    Action.REPAIR_HEAVY: "heavy repair",
-    Action.REPAIR_LIGHT: "light repair",
-    Action.REFINISH: "refinish",
-}
 
 # Part kinds that show damage in a lot's damage zone
 ZONE_KINDS = {
@@ -95,8 +88,9 @@ class Line:
     lump: Pair = (ZERO, ZERO)
     assumed: bool = False
     uncertain: bool = False
-    reason: str = ""
-    notes: list[str] = field(default_factory=list)
+    # Messages (src/domain/messages.py) as JSON values
+    reason: dict[str, Any] | None = None
+    notes: list[dict[str, Any]] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     # The most specific scope among the catalogue rows that priced the line
     scope: Scope | None = None
@@ -135,7 +129,7 @@ class Estimate:
     segment_basis: str
     priced_on: date
     lines: list[Line]
-    warnings: list[str]
+    warnings: list[dict[str, Any]]
     retail_value_usd: Decimal | None = None
 
     @property
@@ -233,9 +227,11 @@ def _pick[T: Scoped](line: Line, rows: list[T], vehicle: Vehicle) -> list[T]:
     chosen = most_specific(rows, vehicle)
     skipped = passed_over(rows, vehicle)
     if chosen and skipped:
-        others = ", ".join(scope.name for scope in skipped)
-        used = chosen[0].scope.name if chosen[0].scope else "general prices"
-        note = f"The car matches {used} and {others} equally; {used} is used"
+        note = message(
+            Code.SCOPES_TIE,
+            used=chosen[0].scope.name if chosen[0].scope else None,
+            others=[scope.name for scope in skipped],
+        )
         if note not in line.notes:
             line.notes.append(note)
     return chosen
@@ -252,25 +248,23 @@ def _part_price(line: Line, kind: str, vehicle: Vehicle, catalogue: Catalogue) -
     prices = _pick(line, [p for p in catalogue.prices if p.part_kind == kind], vehicle)
     if not prices:
         line.complete = False
-        line.notes.append(
-            f"No price for a {spoken(kind)} for this vehicle; the part may be hard to source"
-        )
+        line.notes.append(message(Code.NO_PART_PRICE, kind=kind))
         return
     line.parts = (
         min(p.cost.low * _shipped(p) for p in prices),
         max(p.cost.high * _shipped(p) for p in prices),
     )
     for scope in sorted({p.scope for p in prices if _shipped(p) != 1}, key=lambda s: s.code):
-        markup = scope.import_markup * 100
-        line.notes.append(f"Parts shipped from abroad: +{markup:.0f}% ({scope.name})")
+        percent = round(float(scope.import_markup * 100))
+        line.notes.append(message(Code.SHIPPED_FROM_ABROAD, percent=percent, scope=scope.name))
     line.sources += [p.cost.source for p in prices]
     for price in prices:
         line.use_scope(price.scope)
     line.variants = sorted({p.variant for p in prices if p.variant})
     if len(line.variants) > 1:
-        line.notes.append("Price spans " + " or ".join(line.variants))
+        line.notes.append(message(Code.PRICE_VARIANTS, variants=line.variants))
     if "oem" not in {p.quality for p in prices}:
-        line.notes.append("OEM not available; used and aftermarket only")
+        line.notes.append(message(Code.NO_OEM))
     days = [p.lead_time_days for p in prices if p.lead_time_days is not None]
     line.lead_time_days = max(days) if days else None
 
@@ -282,16 +276,16 @@ def price_action(action: str, kind: str, vehicle: Vehicle, catalogue: Catalogue)
         _part_price(line, kind, vehicle, catalogue)
     if action != "refinish" and _labour(line, kind, action, "body", vehicle, catalogue) is None:
         line.complete = False
-        line.notes.append(f"No {ACTION_TEXT[action]} time or body rate for {spoken(kind)}")
+        line.notes.append(message(Code.NO_LABOUR, action=action, kind=kind))
 
     if catalogue.paintable.get(kind, False):
         hours = _labour(line, kind, "refinish", "paint", vehicle, catalogue)
         if hours is None:
             line.complete = False
-            line.notes.append(f"No refinish time or paint rate for {spoken(kind)}")
+            line.notes.append(message(Code.NO_REFINISH, kind=kind))
         elif not (materials := _pick(line, catalogue.materials, vehicle)):
             line.complete = False
-            line.notes.append("No paint material price")
+            line.notes.append(message(Code.NO_PAINT_MATERIAL))
         else:
             material = materials[0]
             price = material.usd_per_hour
@@ -299,7 +293,7 @@ def price_action(action: str, kind: str, vehicle: Vehicle, catalogue: Catalogue)
             line.sources.append(price.source)
             line.use_scope(material.scope)
     elif action == "refinish":
-        line.notes.append(f"{spoken(kind).capitalize()} is not painted")
+        line.notes.append(message(Code.NOT_PAINTED, kind=kind))
     line.sources = sorted(set(line.sources))
     return line
 
@@ -320,7 +314,7 @@ def price_part(
             part_kind=None,
             action="none",
             damage=types,
-            reason="Damage not on a detected part, not priced",
+            reason=message(Code.NOT_ON_PART),
         )
 
     firm = [d for d in entry["damage"] if d["confidence"] >= min_confidence]
@@ -330,9 +324,7 @@ def price_part(
     unsure = not firm or bool(entry.get("ambiguous"))
     notes = []
     if entry.get("ambiguous"):
-        notes.append(
-            "May be the same part as another line, or one more of its kind; the photos cannot tell"
-        )
+        notes.append(message(Code.MAYBE_SAME_PART))
 
     chosen: Rule | None = None
     cause: dict[str, Any] = considered[0]
@@ -340,7 +332,7 @@ def price_part(
         share = item.get("share", entry.get("part_share", 0.0))
         rule = match_rule(item["type"], kind, share, catalogue.rules)
         if rule is None:
-            notes.append(f"No rule for {spoken(item['type'])} on {spoken(kind)}")
+            notes.append(message(Code.NO_RULE, damage=item["type"], kind=kind))
         elif chosen is None or SEVERITY[rule.action] > SEVERITY[chosen.action]:
             chosen, cause = rule, item
     if chosen is None or (chosen.action == "refinish" and not catalogue.paintable.get(kind)):
@@ -350,23 +342,27 @@ def price_part(
             action="none",
             damage=damage,
             uncertain=unsure,
-            reason="No repair rule applies" if chosen is None else "Not painted; left as it is",
+            reason=message(Code.NO_RULE_APPLIES if chosen is None else Code.NOT_PAINTED_LEFT),
             notes=notes,
             rule_id=None if chosen is None else chosen.id,
         )
 
     line = price_action(chosen.action, kind, vehicle, catalogue)
     share = cause.get("share", entry.get("part_share", 0.0))
-    covering = f"{spoken(cause['type'])} covering {round(share * 100)}% of the part"
-    reason = f"{ACTION_TEXT[chosen.action].capitalize()}: {covering}"
+    covering = {"damage": cause["type"], "percent": round(share * 100)}
+    reason = message(Code.ACTION_FOR_DAMAGE, action=chosen.action, **covering)
     if chosen.action in ("repair_light", "repair_heavy"):
         alternative = price_action("replace", kind, vehicle, catalogue)
-        repair = ACTION_TEXT[chosen.action]
+        repair = chosen.action
         if alternative.complete and not line.complete:
-            reason = f"Replace: {covering}; a {repair} of a {spoken(kind)} cannot be priced"
+            reason = message(
+                Code.REPLACE_AS_REPAIR_UNPRICED, **covering, repair=repair, kind=kind
+            )
             line = alternative
         elif line.complete and alternative.complete and alternative.expected < line.expected:
-            reason = f"Replace: {covering}; cheaper than a {repair} (about ${line.expected:,.0f})"
+            reason = message(
+                Code.REPLACE_CHEAPER, **covering, repair=repair, repair_usd=round(line.expected)
+            )
             line = alternative
     return replace(
         line,
@@ -401,7 +397,6 @@ def price_entry(
     extra = (min(max(worst.low - line.low, ZERO), high), high)
     if high == ZERO:
         return [line]
-    above = ACTION_TEXT.get(line.action, "line above")
     return [
         line,
         Line(
@@ -411,8 +406,7 @@ def price_entry(
             damage=[d["type"] for d in weak],
             lump=extra,
             uncertain=True,
-            reason=f"{worst.reason}, if the low-confidence damage is real; "
-            f"the amount is what it adds to the {above}",
+            reason=message(Code.IF_WEAK_DAMAGE_REAL, reason=worst.reason, adds_to=line.action),
             notes=[note for note in worst.notes if note not in line.notes],
             sources=worst.sources,
             scope=worst.scope,
@@ -460,19 +454,6 @@ def settle_alike(
     return settled
 
 
-def lot_values(lot: LotInput, condition: str) -> set[str]:
-    """The values of a lot field as catalogue conditions name them; ``damage`` is the
-    primary and the secondary damage."""
-    if condition == "damage":
-        return {z.value for z in (lot.primary_damage, lot.secondary_damage) if z is not None}
-    value = getattr(lot, condition, None)
-    if value is None:
-        return set()
-    if isinstance(value, bool):
-        return {"true" if value else "false"}
-    return {str(getattr(value, "value", value))}
-
-
 def allowances_for(lot: LotInput, catalogue: Catalogue, vehicle: Vehicle) -> list[Line]:
     """Lines for the allowances whose condition the lot meets, one per code.
 
@@ -494,7 +475,7 @@ def allowances_for(lot: LotInput, catalogue: Catalogue, vehicle: Vehicle) -> lis
             replace(
                 line,
                 lump=(chosen.cost.low, chosen.cost.high),
-                reason=chosen.description,
+                reason=message(Code.ALLOWANCE, description=chosen.description),
                 sources=[chosen.cost.source],
                 scope=chosen.scope,
                 allowance_id=chosen.id,
@@ -503,7 +484,7 @@ def allowances_for(lot: LotInput, catalogue: Catalogue, vehicle: Vehicle) -> lis
     return lines
 
 
-def zone_warnings(lot: LotInput, damaged_parts: list[dict[str, Any]]) -> list[str]:
+def zone_warnings(lot: LotInput, damaged_parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Damage zones the lot lists that no damaged part in the photos falls into."""
     warnings = []
     for zone in (lot.primary_damage, lot.secondary_damage):
@@ -516,11 +497,7 @@ def zone_warnings(lot: LotInput, damaged_parts: list[dict[str, Any]]) -> list[st
             if entry.get("part") is not None
         )
         if not seen:
-            name = zone.value.replace("_", " ")
-            warnings.append(
-                f"The lot lists {name} damage, but no damage was found there in the photos; "
-                "the estimate may be missing it"
-            )
+            warnings.append(message(Code.ZONE_NOT_SEEN, zone=zone.value))
     return warnings
 
 
@@ -558,9 +535,9 @@ def estimate(
     vehicle = Vehicle.of(segment, lot.make, lot.model, lot.year, lot.trim)
     warnings = []
     if catalogue.empty:
-        warnings.append("The cost catalogue is empty; load it with python -m src.cost seed")
+        warnings.append(message(Code.CATALOGUE_EMPTY))
     if basis == "default" and lot.make:
-        warnings.append(f"{lot.make} is not in the catalogue; priced as {segment}")
+        warnings.append(message(Code.MAKE_NOT_IN_CATALOGUE, make=lot.make, segment=segment))
 
     lines = [
         line

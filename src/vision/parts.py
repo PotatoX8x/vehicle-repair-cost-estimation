@@ -10,6 +10,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from src.domain.parts import part_kind
+from src.settings import DEFAULT_TUNING, OrientationTuning
 from src.vision.frame import Frame
 from src.vision.orientation import (
     Orientation,
@@ -22,11 +23,7 @@ from src.vision.orientation import (
     place_parts,
     visible,
 )
-from src.vision.schemas import Detection
-
-
-class Segmenter(Protocol):
-    def predict(self, image: np.ndarray) -> list[Detection]: ...
+from src.vision.schemas import Segmenter
 
 
 class Orienter(Protocol):
@@ -44,14 +41,21 @@ class PartAnalyzer:
         Orientation model. Without one, parts are named from their labels only.
     min_confidence : float
         Orientations the model is less sure of are not used; 0 uses every one.
+    tuning : OrientationTuning
+        Thresholds of the rules that name parts from the orientation.
     """
 
     def __init__(
-        self, segmenter: Segmenter, orienter: Orienter | None = None, min_confidence: float = 0.0
+        self,
+        segmenter: Segmenter,
+        orienter: Orienter | None = None,
+        min_confidence: float = 0.0,
+        tuning: OrientationTuning = DEFAULT_TUNING.orientation,
     ) -> None:
         self._segmenter = segmenter
         self._orienter = orienter
         self._min_confidence = min_confidence
+        self._tuning = tuning
 
     def analyze(self, frame: Frame) -> dict[str, Any]:
         """Analyse one photo.
@@ -91,7 +95,7 @@ class PartAnalyzer:
                 )
                 for d in found
             ]
-            placed = place_parts(parts, silhouette, orientation)
+            placed = place_parts(parts, silhouette, orientation, self._tuning)
 
         detections = []
         for detection, (side, end, conflict) in zip(found, placed):
@@ -121,11 +125,12 @@ class PartAnalyzer:
         orientation = self._orienter.estimate(object_image(frame))
         return orientation if orientation.confidence >= self._min_confidence else None
 
-    @staticmethod
-    def _describe(orientation: Orientation | None, frame: Frame, centre) -> dict[str, Any] | None:
+    def _describe(
+        self, orientation: Orientation | None, frame: Frame, centre
+    ) -> dict[str, Any] | None:
         if orientation is None:
             return None
-        sides, ends = visible(orientation.azimuth)
+        sides, ends = visible(orientation.azimuth, self._tuning)
         nose, _ = image_axes(orientation.azimuth, orientation.elevation)
         height, width = frame.image.shape[:2]
         if frame.mask is not None and frame.mask.any():

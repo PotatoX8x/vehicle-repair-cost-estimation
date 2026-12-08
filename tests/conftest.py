@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from src.container import AppServices
+from src.db.models import User
 from src.db.session import create_tables, make_engine, make_session_factory
 from src.settings import Settings
 from src.storage.file_store import InMemoryFileStore
@@ -39,6 +40,14 @@ TEST_SETTINGS = Settings.model_validate({
     },
     "logging": {"level": "warning"},
 })
+
+
+def new_owner(session) -> uuid.UUID:
+    """A user to own an assessment made outside the API; the caller commits."""
+    user = User(id=uuid.uuid4(), email=f"{uuid.uuid4().hex}@example.com", password_hash="-")
+    session.add(user)
+    session.flush()
+    return user.id
 
 
 class RecordingQueue:

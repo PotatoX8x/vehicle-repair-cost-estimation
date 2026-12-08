@@ -4,9 +4,10 @@ from decimal import Decimal
 
 import pytest
 
-from src.cost.catalogue import Vehicle
 from src.cost.engine import estimate, find_segment, match_rule, price_part
+from src.cost.snapshot import Vehicle
 from src.domain.lot import LotInput
+from src.domain.messages import Code, message
 from tests.cost.conftest import make_catalogue, rule
 
 MID_CAR = Vehicle("mid")
@@ -102,14 +103,14 @@ def test_damage_off_any_part_is_listed_but_not_priced(catalogue):
 
     assert line.action == "none"
     assert line.high == 0
-    assert "not on a detected part" in line.reason
+    assert line.reason == message(Code.NOT_ON_PART)
 
 
 def test_missing_prices_are_noted_not_guessed(catalogue):
     line = price_part(damaged("door", ("crack", 0.9)), catalogue, Vehicle("premium"), 0.5)
 
     assert line.parts == (0, 0)
-    assert line.notes == ["No price for a door for this vehicle; the part may be hard to source"]
+    assert line.notes == [message(Code.NO_PART_PRICE, kind="door")]
     assert not line.complete
 
 
@@ -117,7 +118,7 @@ def test_a_damage_without_a_rule_is_noted(catalogue):
     line = price_part(damaged("door", ("flat_tyre", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "none"
-    assert line.notes == ["No rule for flat tyre on door"]
+    assert line.notes == [message(Code.NO_RULE, damage="flat_tyre", kind="door")]
 
 
 @pytest.mark.parametrize(
@@ -140,7 +141,7 @@ def test_an_unknown_make_is_priced_as_the_default_with_a_warning(catalogue):
     result = estimate([], LotInput(make="Lada"), catalogue)
 
     assert result.segment == "mid"
-    assert "Lada is not in the catalogue; priced as mid" in result.warnings
+    assert message(Code.MAKE_NOT_IN_CATALOGUE, make="Lada", segment="mid") in result.warnings
 
 
 def test_deployed_airbags_add_the_allowance_for_the_segment(catalogue):
@@ -155,7 +156,9 @@ def test_deployed_airbags_add_the_allowance_for_the_segment(catalogue):
 def test_an_allowance_follows_the_primary_or_secondary_damage(catalogue):
     lot = LotInput(primary_damage="front_end", secondary_damage="frame")
 
-    assert [line.reason for line in estimate([], lot, catalogue).lines] == ["Frame"]
+    assert [line.reason for line in estimate([], lot, catalogue).lines] == [
+        message(Code.ALLOWANCE, description="Frame")
+    ]
     assert estimate([], LotInput(airbags_deployed=False), catalogue).lines == []
 
 
@@ -164,8 +167,7 @@ def test_a_listed_damage_zone_without_damage_in_the_photos_is_warned_about(catal
 
     warnings = estimate([damaged("door", ("dent", 0.9))], lot, catalogue).warnings
 
-    assert len(warnings) == 1
-    assert "rear end damage" in warnings[0]
+    assert warnings == [message(Code.ZONE_NOT_SEEN, zone="rear_end")]
 
 
 def test_damage_at_the_listed_end_counts_by_the_parts_end(catalogue):
@@ -185,7 +187,7 @@ def test_the_repair_ratio_compares_the_expected_cost_with_the_retail_value(catal
 def test_an_empty_catalogue_is_reported():
     result = estimate([], LotInput(), make_catalogue(prices={}, times={}, rules=[], allowances=[]))
 
-    assert any("catalogue is empty" in warning for warning in result.warnings)
+    assert message(Code.CATALOGUE_EMPTY) in result.warnings
 
 
 def test_totals_add_up_the_lines(catalogue):
@@ -225,7 +227,9 @@ def test_each_damage_type_is_judged_by_its_own_share(catalogue):
     line = price_part(entry, catalogue, MID_CAR, 0.5)
 
     assert line.action == "repair_light"
-    assert line.reason == "Light repair: dent covering 5% of the part"
+    assert line.reason == message(
+        Code.ACTION_FOR_DAMAGE, action="repair_light", damage="dent", percent=5
+    )
 
 
 def test_a_part_that_may_duplicate_another_counts_towards_the_high_total_only(catalogue):
@@ -234,13 +238,13 @@ def test_a_part_that_may_duplicate_another_counts_towards_the_high_total_only(ca
     line = price_part(entry, catalogue, MID_CAR, 0.5)
 
     assert line.uncertain
-    assert line.notes[0].startswith("May be the same part as another line")
+    assert line.notes[0] == message(Code.MAYBE_SAME_PART)
 
 
 def test_a_refinish_on_an_unpainted_part_leaves_it_as_it_is(catalogue):
     line = price_part(damaged("headlight", ("scratch", 0.9)), catalogue, MID_CAR, 0.5)
 
-    assert (line.action, line.reason, line.high) == ("none", "Not painted; left as it is", 0)
+    assert (line.action, line.reason, line.high) == ("none", message(Code.NOT_PAINTED_LEFT), 0)
 
 
 def test_unsure_damage_needing_more_work_adds_the_difference_to_the_high_end(catalogue):
@@ -256,7 +260,9 @@ def test_unsure_damage_needing_more_work_adds_the_difference_to_the_high_end(cat
     assert (extra.action, extra.uncertain, extra.damage) == ("replace", True, ["dent"])
     assert result.low == refinish.low
     assert result.high == replace.high
-    assert extra.reason.endswith("the amount is what it adds to the refinish")
+    assert extra.reason == message(
+        Code.IF_WEAK_DAMAGE_REAL, reason=replace.reason, adds_to="refinish"
+    )
 
 
 def test_unsure_damage_needing_less_work_adds_nothing(catalogue):

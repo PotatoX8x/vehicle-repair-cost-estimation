@@ -10,7 +10,7 @@ from src.db.models import Assessment
 from src.domain.lot import LotInput
 from src.domain.results import stage_output
 from src.domain.status import STAGE_NAMES, AssessmentStatus, StageStatus
-from src.pipeline.context import PhotoRef, PipelineContext, Stage
+from src.pipeline.context import PhotoRef, PipelineContext, Stage, StageSkipped
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +21,8 @@ class PipelineRunner:
     Every status change is committed straight away, in its own short
     transaction, so the API can show progress while the job runs. The first
     stage that raises fails the assessment; the stages after it are skipped.
+    A stage that raises :class:`StageSkipped`, or needs the output of a skipped
+    one, is recorded as skipped and the run goes on.
 
     A runner may cover the first stages only and hand the assessment over for
     the rest, which another process runs with the outputs stored so far. A
@@ -86,13 +88,23 @@ class PipelineRunner:
 
     def _run_stages(self, assessment_id: uuid.UUID, ctx: PipelineContext) -> AssessmentStatus:
         for stage in self._stages:
-            self._update(assessment_id, stage=(stage.name, StageStatus.RUNNING))
+            missing = ctx.skipped.intersection(getattr(stage, "needs", ()))
+            if missing:
+                if not self._skip(assessment_id, ctx, stage.name, f"needs {', '.join(missing)}"):
+                    return self._deleted(assessment_id)
+                continue
+            if not self._update(assessment_id, stage=(stage.name, StageStatus.RUNNING)):
+                return self._deleted(assessment_id)
             try:
                 with tracing.span(stage.name, "TASK") as step:
                     output = stage_output(stage.name, stage.run(ctx))
                     # Nested, as MLflow takes a top-level "model" key (the car's
                     # model in the vehicle stage) for the LLM model of the span
                     step.set_outputs({stage.name: tracing.preview(output)})
+            except StageSkipped as reason:
+                if not self._skip(assessment_id, ctx, stage.name, str(reason)):
+                    return self._deleted(assessment_id)
+                continue
             except SoftTimeLimitExceeded:
                 logger.error(
                     "Assessment %s hit the time limit at stage %s", assessment_id, stage.name
@@ -105,6 +117,8 @@ class PipelineRunner:
                 )
                 return AssessmentStatus.FAILED
             except Exception as exc:
+                if not self._exists(assessment_id):
+                    return self._deleted(assessment_id)
                 logger.exception("Assessment %s failed at stage %s", assessment_id, stage.name)
                 self._fail(
                     assessment_id,
@@ -188,7 +202,28 @@ class PipelineRunner:
                 lot=LotInput.model_validate(assessment.lot),
                 photos=[PhotoRef(photo.id, photo.storage_key) for photo in assessment.photos],
                 results=dict(assessment.results),
+                skipped={
+                    name
+                    for name, status in assessment.stages.items()
+                    if status == StageStatus.SKIPPED
+                },
             )
+
+    def _skip(
+        self, assessment_id: uuid.UUID, ctx: PipelineContext, name: str, reason: str
+    ) -> bool:
+        logger.info("Assessment %s: stage %s skipped: %s", assessment_id, name, reason)
+        ctx.skipped.add(name)
+        return self._update(assessment_id, stage=(name, StageStatus.SKIPPED))
+
+    def _exists(self, assessment_id: uuid.UUID) -> bool:
+        with self._sessions() as session:
+            return session.get(Assessment, assessment_id) is not None
+
+    @staticmethod
+    def _deleted(assessment_id: uuid.UUID) -> AssessmentStatus:
+        logger.info("Assessment %s was deleted during its run; stopped", assessment_id)
+        return AssessmentStatus.FAILED
 
     def _update(
         self,
@@ -197,11 +232,12 @@ class PipelineRunner:
         status: AssessmentStatus | None = None,
         stage: tuple[str, StageStatus] | None = None,
         result: tuple[str, object] | None = None,
-    ) -> None:
+    ) -> bool:
+        """Record progress; False when the assessment no longer exists."""
         with self._sessions() as session:
             assessment = session.get(Assessment, assessment_id)
             if assessment is None:
-                return
+                return False
             # JSON columns are replaced, not mutated, so SQLAlchemy sees the change
             if status is not None:
                 assessment.status = status.value
@@ -210,6 +246,7 @@ class PipelineRunner:
             if result is not None:
                 assessment.results = {**assessment.results, result[0]: result[1]}
             session.commit()
+            return True
 
     def _fail(self, assessment_id: uuid.UUID, stage: str, skipped: list[str], error: str) -> None:
         with self._sessions() as session:

@@ -40,6 +40,12 @@ COPY src ./src
 RUN mkdir -p models runs && chown appuser:appuser models runs
 USER appuser
 
+# The pool's parent answers a ping while its child runs a job, so a missed ping
+# means the worker lost the broker or hung. Holds for the advisor too, which runs
+# this image with its own app: the ping goes to this container's node by name
+HEALTHCHECK --interval=60s --timeout=30s --start-period=60s --retries=3 \
+    CMD celery -A src.worker.celery_app inspect ping --destination "celery@$HOSTNAME" --timeout 10
+
 # One pool child runs the jobs, so the parent can enforce jobs.time_limit and
 # survive a child that dies
 CMD ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=info", "--pool=prefork", "--concurrency=1"]

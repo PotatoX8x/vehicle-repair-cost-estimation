@@ -9,6 +9,7 @@ from src.domain.status import initial_stages
 from src.jobs.queue import make_celery
 from src.pipeline.stale import fail_stale
 from src.settings import HARD_LIMIT_GRACE, JobSettings
+from tests.conftest import new_owner
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
@@ -30,6 +31,7 @@ def add(sessions, status, stages=None, minutes_ago=0):
         updated_at=NOW - timedelta(minutes=minutes_ago),
     )
     with sessions() as session:
+        assessment.owner_id = new_owner(session)
         session.add(assessment)
         session.commit()
     return assessment.id

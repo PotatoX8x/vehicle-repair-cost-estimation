@@ -23,6 +23,8 @@ class AdviceStage:
     """
 
     name = "advice"
+    # Written from whatever the stages before found; a skipped one is left out
+    needs = ()
 
     def __init__(
         self, advisor: Advisor | None = None, sessions: sessionmaker[Session] | None = None

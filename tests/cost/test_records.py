@@ -2,13 +2,14 @@
 
 import uuid
 
-from src.cost.catalogue import load_catalogue
 from src.cost.engine import estimate
 from src.cost.records import load_estimate, save_estimate
 from src.cost.seed import import_directory
+from src.cost.snapshot import load_catalogue
 from src.db.models import Assessment
 from src.domain.lot import LotInput
 from src.domain.status import initial_stages
+from tests.conftest import new_owner
 from tests.cost.conftest import DAY, SEED
 
 # Replaced, so priced from a part price of the segment's scope
@@ -29,7 +30,12 @@ def stored(sessions, lot):
         import_directory(session, SEED)
         session.add(
             Assessment(
-                id=assessment_id, status="running", stages=initial_stages(), lot={}, results={}
+                id=assessment_id,
+                owner_id=new_owner(session),
+                status="running",
+                stages=initial_stages(),
+                lot={},
+                results={},
             )
         )
         result = estimate([HEADLIGHT], lot, load_catalogue(session, DAY))

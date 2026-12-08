@@ -1,8 +1,12 @@
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 @dataclass(frozen=True)
-class VehicleClass:
+class ModelClass:
     """How one model class is reported.
 
     Attributes
@@ -39,7 +43,7 @@ class Detection:
     box : tuple[float, float, float, float]
         Bounding box as ``(x1, y1, x2, y2)``.
     kind, side, end : str or None
-        What the class says (see :class:`VehicleClass`). A model whose classes
+        What the class says (see :class:`ModelClass`). A model whose classes
         are generic ("Mirror") leaves the position open; working out *which*
         part it is takes the car's orientation: :mod:`src.vision.orientation`.
     """
@@ -51,3 +55,9 @@ class Detection:
     kind: str | None = None
     side: str | None = None
     end: str | None = None
+
+
+class Segmenter(Protocol):
+    """An instance segmentation model, as the analysers use it."""
+
+    def predict(self, image: "np.ndarray") -> list[Detection]: ...

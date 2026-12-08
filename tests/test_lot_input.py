@@ -8,7 +8,7 @@ def test_empty_input_is_valid_with_defaults():
     lot = LotInput()
 
     assert lot.title_type is TitleType.UNKNOWN
-    assert lot.destination_country == "UA"
+    assert lot.destination_country is None
     assert lot.title() == ""
 
 
@@ -74,3 +74,22 @@ def test_choices_have_readable_labels():
 
     assert labels["non_repairable"] == "Non repairable"
     assert labels["bill_of_sale"] == "Bill of sale only"
+
+
+def test_the_year_bound_follows_the_day_it_is_checked(monkeypatch):
+    import src.domain.lot as lot
+
+    def on(year):
+        class Day(lot.date):
+            @classmethod
+            def today(cls):
+                return lot.date(year, 6, 1)
+
+        monkeypatch.setattr(lot, "date", Day)
+
+    on(2026)
+    with pytest.raises(ValidationError, match="2028 or earlier"):
+        LotInput(year=2029)
+    on(2040)
+
+    assert LotInput(year=2042).year == 2042

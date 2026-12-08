@@ -15,33 +15,10 @@ import cv2
 import numpy as np
 
 from src.domain.parts import part_kind
+from src.settings import DEFAULT_TUNING, DamageTuning
 from src.vision.frame import Frame, polygon_mask
 from src.vision.orientation import image_axes
-from src.vision.parts import Segmenter
-
-# Share of a damage's own area that must lie on a part for it to be attached
-# Below this the damage sits mostly on something the part model did not find
-# (a sill, a pillar, the background) and is reported without a part
-MIN_ON_PART = 0.15
-
-# Part detections sharing at least this share of the smaller one's pixels are
-# one piece found twice and are measured together
-SAME_PIECE = 0.5
-
-# Same-named part detections no further apart than this share of the smaller
-# one's shorter side are pieces or units of one part
-NEAR = 0.25
-
-# Below this length of the car's left in the photo (a unit vector foreshortened;
-# within about 20 degrees of a straight side view at eye level) the car's width
-# hardly shows, and perspective rather than the side decides where a far part lies
-MIN_WIDTH_SHOWN = 0.35
-
-# A named piece smaller than this share of the largest piece chained with it,
-# lying beside it towards the far side, is kept apart from it: most likely the
-# far part of that name showing beside the near one (a far wheel under the
-# car), not a piece of the near part
-SLIVER = 0.1
+from src.vision.schemas import Segmenter
 
 
 def _boxes_meet(a, b) -> bool:
@@ -92,20 +69,20 @@ def covered(parts: list[dict[str, Any]], polygons: list) -> float:
     return round(min(int((damage & part).sum()) / area, 1.0), 4)
 
 
-def _same_piece(a: dict[str, Any], b: dict[str, Any]) -> bool:
+def _same_piece(a: dict[str, Any], b: dict[str, Any], share: float) -> bool:
     """Whether two part detections mostly overlap: one piece found twice."""
     if not _boxes_meet(a["box"], b["box"]):
         return False
     origin, size = _window([a["polygon"], b["polygon"]])
     first, second = (polygon_mask(p["polygon"], origin, size) for p in (a, b))
     smaller = min(int(first.sum()), int(second.sum()))
-    return bool(smaller) and int((first & second).sum()) >= SAME_PIECE * smaller
+    return bool(smaller) and int((first & second).sum()) >= share * smaller
 
 
-def _near(a: dict[str, Any], b: dict[str, Any]) -> bool:
+def _near(a: dict[str, Any], b: dict[str, Any], share: float) -> bool:
     """Whether two part detections touch or nearly touch: units or pieces of one part."""
     small = min(a["box"], b["box"], key=lambda box: (box[2] - box[0]) * (box[3] - box[1]))
-    reach = max(1, round(NEAR * min(small[2] - small[0], small[3] - small[1])))
+    reach = max(1, round(share * min(small[2] - small[0], small[3] - small[1])))
     gap = max(
         a["box"][0] - b["box"][2],
         b["box"][0] - a["box"][2],
@@ -151,43 +128,36 @@ def _where(part: dict[str, Any]) -> dict[str, Any]:
 
 
 def part_instances(
-    parts: list[dict[str, Any]], orientation: Mapping[str, Any] | None = None
+    parts: list[dict[str, Any]],
+    orientation: Mapping[str, Any] | None = None,
+    tuning: DamageTuning = DEFAULT_TUNING.damage,
 ) -> tuple[dict[int, Any], dict[Any, list[list[dict[str, Any]]]], set[Any]]:
-    """Which part of the car each part detection of one photo is, and how to measure it.
+    """Group one photo's part detections into parts, and say how to measure each.
 
-    The car has one part of a kind without sides (a hood, or a bumper at each
-    end), so all same-named pieces of it are one part. For other kinds,
-    pieces are one part when a chain of near pieces joins them, and pieces
-    apart from each other are separate parts: the two headlights seen from
-    the front under a partial name, or a far-side part named like the near
-    one. Of fully named parts, the one the name stands for is the near one,
-    the largest (in pixels) as a rule. A part the frame cuts may look
-    smaller: it is the near one when it also lies furthest towards its side
-    of the car, by the photo's ``orientation`` (the parts stage's azimuth and
-    elevation). Near a straight side view, where the car's width hardly
-    shows, size alone decides.
-
-    Lights and windows whose chain does not all touch may be more than one
-    part: two rear lights and a light bar between them look like one light
-    of three units. Such a part is reported in ``several``; it counts once
-    firmly, and the summary adds an unsure second one. A named one only
-    counts so when every part of its kind in the photo has its side, as from
-    the side, where every light takes the near side's name.
-
-    A part whose kind is made of units (``PartKind.units``: the halves of a
-    rear light on the body and the boot lid, a door's glass and the fixed glass
-    behind it) is measured unit by unit,
-    pieces that mostly overlap counting as one unit found twice; any other
-    part is measured over all its pieces together.
+    - A kind the car has one of (a hood; a bumper at each end): every piece of
+      a name is that part.
+    - Other kinds: pieces joined by a chain of near pieces
+      (``DamageTuning.near``) are one part, and separate groups are separate
+      parts. A small piece beside a named group, on the far side
+      (``DamageTuning.sliver``), is split off.
+    - Of several parts with one full name, the name means the near one: the
+      largest, or a smaller one that the frame cuts and that lies furthest
+      towards the named side (by ``orientation``). Near a straight side view
+      size alone decides.
+    - A light or window whose pieces do not all touch may be two parts (two
+      lights joined by a light bar), and goes into ``several``. A named one
+      does only when every part of its kind in the photo has the same side.
+    - A kind made of units (``PartKind.units``) is measured unit by unit,
+      overlapping pieces (``DamageTuning.same_piece``) being one unit; any
+      other part over all its pieces.
 
     Returns
     -------
     tuple
-        Each part index's key: the name for the part a full name stands for,
-        ``"<name>#<n>"`` for the n-th of the other parts of that name, the
-        lowest index for a partly named part. Each key's pieces, grouped
-        into what is measured together. And the keys of parts that may be
-        several.
+        The key of each detection index: the name for the part the name
+        means, ``"<name>#<n>"`` for other parts of that name, the lowest index
+        for a part without a full name. Each key's pieces, grouped by what is
+        measured together. The keys of parts that may be two.
     """
     names: dict[str, list[int]] = {}
     for index, part in enumerate(parts):
@@ -197,15 +167,18 @@ def part_instances(
     pieces: dict[Any, list[list[dict[str, Any]]]] = {}
     several: set[Any] = set()
 
+    def same_piece(a: int, b: int) -> bool:
+        return _same_piece(parts[a], parts[b], tuning.same_piece)
+
     def near(a: int, b: int) -> bool:
-        return _near(parts[a], parts[b])
+        return _near(parts[a], parts[b], tuning.near)
 
     toward: dict[str, np.ndarray] = {}
     if orientation:
         # Where the car's left points in the photo; with the camera above the
         # car it also points down at the near side
         _, left = image_axes(orientation["azimuth"], orientation.get("elevation", 0.0))
-        if np.linalg.norm(left) >= MIN_WIDTH_SHOWN:
+        if np.linalg.norm(left) >= tuning.min_width_shown:
             toward = {"left": left, "right": -left}
 
     def near_first(groups: list[list[int]], side: str | None) -> list[list[int]]:
@@ -241,7 +214,7 @@ def part_instances(
         else:
             groups = _components(indices, near)
         if named and "side" in kind.placed_by and not kind.units:
-            groups = _apart_from_slivers(groups, parts, toward.get(where["side"]))
+            groups = _apart_from_slivers(groups, parts, toward.get(where["side"]), tuning)
         if named:
             groups = near_first(groups, where["side"])
         for order, group in enumerate(groups):
@@ -254,7 +227,7 @@ def part_instances(
                 several.add(key)
             key_of.update(dict.fromkeys(group, key))
             if kind.units:
-                units = _components(group, lambda a, b: _same_piece(parts[a], parts[b]))
+                units = _components(group, same_piece)
             else:
                 units = [group]
             pieces[key] = [[parts[i] for i in unit] for unit in units]
@@ -262,9 +235,13 @@ def part_instances(
 
 
 def _apart_from_slivers(
-    groups: list[list[int]], parts: list[dict[str, Any]], toward: np.ndarray | None
+    groups: list[list[int]],
+    parts: list[dict[str, Any]],
+    toward: np.ndarray | None,
+    tuning: DamageTuning,
 ) -> list[list[int]]:
-    """``groups`` with each far-side sliver (see ``SLIVER``) a group of its own.
+    """``groups`` with each far-side sliver (see ``DamageTuning.sliver``) a group of
+    its own.
 
     A piece mostly inside the largest one is a piece of it found twice, and
     with ``toward`` (the named side's direction in the photo) known, only a
@@ -282,8 +259,8 @@ def _apart_from_slivers(
         slivers = [
             i
             for i in group
-            if size[i] < SLIVER * size[main]
-            and not _same_piece(parts[i], parts[main])
+            if size[i] < tuning.sliver * size[main]
+            and not _same_piece(parts[i], parts[main], tuning.same_piece)
             and (toward is None or centre(i) @ toward < centre(main) @ toward)
         ]
         kept.append([i for i in group if i not in slivers])
@@ -300,7 +277,11 @@ def _instance(index: int | None, where: dict[str, Any]) -> Any:
 
 
 def locate(
-    polygon, box, parts: list[dict[str, Any]], kinds: frozenset[str] = frozenset()
+    polygon,
+    box,
+    parts: list[dict[str, Any]],
+    kinds: frozenset[str] = frozenset(),
+    min_on_part: float = DEFAULT_TUNING.damage.min_on_part,
 ) -> dict[str, Any]:
     """Find the part a damage lies on.
 
@@ -321,6 +302,8 @@ def locate(
     kinds : frozenset[str]
         Part kinds this damage type belongs to (``headlight``); empty when any
         part will do.
+    min_on_part : float
+        Share of the damage that must lie on a part for it to be attached.
 
     Returns
     -------
@@ -330,7 +313,7 @@ def locate(
         when the part runs out of the photo,
         ``on_part`` (share of the damage lying on it) and ``part_share``
         (share of the part the damage covers); the part fields are ``None``
-        when no part holds at least ``MIN_ON_PART`` of the damage.
+        when no part holds at least ``min_on_part`` of the damage.
     """
     empty = {
         "part_index": None,
@@ -368,7 +351,7 @@ def locate(
     best_index = max(own or overlaps, key=(own or overlaps).get)
     best_overlap = overlaps[best_index]
     on_part = best_overlap / damage_area
-    if not own and on_part < MIN_ON_PART:
+    if not own and on_part < min_on_part:
         return {**empty, "on_part": round(on_part, 3)}
 
     part = parts[best_index]
@@ -391,13 +374,19 @@ class DamageAnalyzer:
     kinds : Mapping[str, Iterable[str]] or None
         Damage type to the part kinds it belongs to (``broken_lamp`` to
         ``headlight`` and ``rear_light``). Types left out may lie on any part.
+    tuning : DamageTuning
+        Thresholds for attaching damage and telling parts apart.
     """
 
     def __init__(
-        self, segmenter: Segmenter, kinds: Mapping[str, Iterable[str]] | None = None
+        self,
+        segmenter: Segmenter,
+        kinds: Mapping[str, Iterable[str]] | None = None,
+        tuning: DamageTuning = DEFAULT_TUNING.damage,
     ) -> None:
         self._segmenter = segmenter
         self._kinds = {label: frozenset(values) for label, values in (kinds or {}).items()}
+        self._tuning = tuning
 
     def analyze(
         self,
@@ -442,10 +431,16 @@ class DamageAnalyzer:
                     "polygon": polygon,
                     "box": box,
                     "area": pixels(polygon),
-                    **locate(polygon, box, parts, self._kinds.get(detection.label, frozenset())),
+                    **locate(
+                        polygon,
+                        box,
+                        parts,
+                        self._kinds.get(detection.label, frozenset()),
+                        self._tuning.min_on_part,
+                    ),
                 }
             )
-        key_of, pieces, several = part_instances(parts, orientation)
+        key_of, pieces, several = part_instances(parts, orientation, self._tuning)
         groups: dict[tuple[Any, str], list[dict[str, Any]]] = {}
         for detection in detections:
             if detection["part_index"] is not None:
@@ -463,32 +458,21 @@ class DamageAnalyzer:
 
 
 def summarise(photos: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Merge the damage found on every photo into one entry per part.
+    """Merge every photo's damage into one entry per part.
 
-    - In one photo, damage of one type on one part covers the union of its
-      outlines: three separate dents covering 10% each cover 30%, and two
-      overlapping outlines of one dent count once.
-    - Across photos, each damage type keeps its largest share and its highest
-      confidence. Photos where the part runs out of the frame are used only
-      when no photo shows it whole, since a share of a partly seen part is
-      too large.
-    - A part whose side or end a photo could not tell ("door") is folded into
-      the one named part it can be ("rear left door"), but never into a part
-      seen apart from it in the same photo. When it could be several, it stays
-      apart and is marked ``ambiguous``.
-    - Parts one photo shows twice under the same partial name (both
-      headlights, side unknown) are kept apart and never folded; they are
-      marked ``ambiguous`` when a fully named part elsewhere could be either.
-      Same-named parts from several photos may be the same ones seen again:
-      they are marked ``alike``, with ``alike_firm`` the most of them one
-      photo shows, and the cost estimate counts that many of them firmly.
-    - A part the part model found in several pieces is one part (see
-      :func:`part_instances`). Other parts a photo names like the one the
-      name stands for (a far-side part named like the near one) are one
-      entry across all photos, marked ``ambiguous``.
-    - A light or window that may be more than one part (two lights joined
-      by a light bar) counts once in its own entry and once more in an
-      ``ambiguous`` one.
+    - In one photo, a damage type covers the union of its outlines on a part.
+    - Across photos, each type keeps its largest share and its highest
+      confidence. Photos where the frame cuts the part count only when no
+      photo shows it whole.
+    - A part without a full name ("door") is folded into the one named part it
+      can be ("rear left door"), never into one seen beside it in the same
+      photo. With several candidates it stays apart, ``ambiguous``.
+    - Two parts one photo shows under one partial name stay apart. Parts of
+      one name in different photos may be the same parts seen again:
+      ``alike``, with ``alike_firm`` the most of them any one photo shows.
+    - The other parts of a full name (see :func:`part_instances`) make one
+      ``ambiguous`` entry across photos, as does the second part of a light
+      that may be two.
 
     Parameters
     ----------
@@ -498,13 +482,8 @@ def summarise(photos: list[dict[str, Any]]) -> list[dict[str, Any]]:
     Returns
     -------
     list[dict]
-        ``part`` (``None`` for damage not on a detected part), ``kind``,
-        ``side``, ``end``, ``damage`` (type, confidence and ``share`` of the
-        part, most confident first), ``photos`` (how many photos show it)
-        and ``photo_ids``,
-        ``part_share`` (the largest share of any type), ``merged`` (names
-        folded in), ``ambiguous``, ``alike`` and ``alike_firm``; most
-        confident part first.
+        :class:`src.domain.results.DamagedPart` entries, the most confident
+        part first.
     """
     seen: dict[Any, dict[str, Any]] = {}
     for photo in photos:

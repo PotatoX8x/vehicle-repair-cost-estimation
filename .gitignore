@@ -15,4 +15,4 @@ runs/
 /docs
 /notebooks
 CLAUDE.md
-.claude/settings.local.json
+.claude/

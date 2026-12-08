@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from src.settings import ApiSettings, LoggingSettings, Settings, load_settings
+from src.settings import DEFAULT_TUNING, ApiSettings, LoggingSettings, Settings, load_settings
 
 REQUIRED = {
     "database": {"url": "sqlite://"},
@@ -73,3 +73,20 @@ def test_a_retry_without_attempts_is_refused():
         Settings.model_validate(
             {**REQUIRED, "llm": {"advice": {"provider": "anthropic", "retry": {"attempts": 0}}}}
         )
+
+
+def test_a_tuning_value_overrides_its_default_and_keeps_the_rest():
+    vision = {**REQUIRED["vision"], "tuning": {"damage": {"min_on_part": 0.3}}}
+
+    tuning = Settings.model_validate({**REQUIRED, "vision": vision}).vision.tuning
+
+    assert tuning.damage.min_on_part == 0.3
+    assert tuning.damage == DEFAULT_TUNING.damage.model_copy(update={"min_on_part": 0.3})
+    assert tuning.framing == DEFAULT_TUNING.framing
+
+
+def test_a_tuning_share_above_one_is_refused():
+    vision = {**REQUIRED["vision"], "tuning": {"framing": {"min_inside": 1.5}}}
+
+    with pytest.raises(ValidationError, match="vision.tuning.framing.min_inside"):
+        Settings.model_validate({**REQUIRED, "vision": vision})

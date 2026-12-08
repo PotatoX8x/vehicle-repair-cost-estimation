@@ -1,11 +1,11 @@
 import numpy as np
 import pytest
 
-from src.vision.schemas import VehicleClass
-from src.vision.segmenter import VehicleSegmenter
+from src.vision.schemas import ModelClass
+from src.vision.segmenter import YoloSegmenter
 
 NAMES = {0: "ambulance", 2: "car", 7: "truck"}
-CLASSES = {"ambulance": VehicleClass("Ambulance"), "car": VehicleClass("Car")}
+CLASSES = {"ambulance": ModelClass("Ambulance"), "car": ModelClass("Car")}
 
 
 class _Tensor:
@@ -43,7 +43,7 @@ class _Result:
 
 
 class _Model:
-    """Callable stub with the surface VehicleSegmenter uses."""
+    """Callable stub with the surface YoloSegmenter uses."""
 
     def __init__(self, result, names=None):
         self.result = result
@@ -60,7 +60,7 @@ def make_segmenter(tmp_path, result, names=None, classes=CLASSES, **kwargs):
     weights.write_bytes(b"not a real checkpoint")
 
     model = _Model(result, names)
-    segmenter = VehicleSegmenter(weights, classes, loader=lambda path: model, **kwargs)
+    segmenter = YoloSegmenter(weights, classes, loader=lambda path: model, **kwargs)
     return segmenter, model
 
 
@@ -74,7 +74,7 @@ def one_detection_result():
 
 def test_missing_weights_raise_a_helpful_error(tmp_path):
     with pytest.raises(FileNotFoundError, match="weights not found"):
-        VehicleSegmenter(tmp_path / "absent.pt", CLASSES)
+        YoloSegmenter(tmp_path / "absent.pt", CLASSES)
 
 
 @pytest.mark.parametrize("bad", [-0.1, 1.5])
@@ -166,11 +166,11 @@ def test_mismatch_between_config_and_checkpoint_is_warned(tmp_path, caplog):
 
 def test_a_class_the_weights_lack_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="bus"):
-        make_segmenter(tmp_path, one_detection_result(), classes={"bus": VehicleClass("Bus")})
+        make_segmenter(tmp_path, one_detection_result(), classes={"bus": ModelClass("Bus")})
 
 
 def test_detections_carry_the_position_the_class_implies(tmp_path):
-    classes = {"front_left_light": VehicleClass(
+    classes = {"front_left_light": ModelClass(
         "Front left headlight", kind="headlight", side="left", end="front")}
     segmenter, _ = make_segmenter(
         tmp_path, one_detection_result(), names={2: "front_left_light"}, classes=classes

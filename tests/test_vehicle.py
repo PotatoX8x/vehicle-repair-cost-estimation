@@ -7,11 +7,12 @@ import pytest
 
 from src.pipeline.context import LoadedPhoto, PhotoRef, PipelineContext
 from src.pipeline.stages import DamageStage, PartsStage
+from src.settings import DEFAULT_TUNING, FramingTuning
 from src.vision.damage import DamageAnalyzer
 from src.vision.frame import Frame, polygon_mask
 from src.vision.parts import PartAnalyzer
 from src.vision.schemas import Detection
-from src.vision.vehicle import MAX_CROP, VehicleFinder, crop_box, prominence
+from src.vision.vehicle import VehicleFinder, crop_box, prominence
 
 
 def square(x1, y1, x2, y2):
@@ -71,7 +72,7 @@ def test_the_most_prominent_vehicle_is_framed():
 
 def test_a_subject_filling_most_of_the_photo_is_not_cropped():
     image = np.zeros((100, 100, 3), np.uint8)
-    side = int(100 * MAX_CROP**0.5) + 5
+    side = int(100 * DEFAULT_TUNING.framing.max_crop**0.5) + 5
     finder = VehicleFinder(FakeSegmenter([det("car", (0, 0, side, side))]), ["car"])
 
     frame, vehicle = finder.frame(image)
@@ -79,6 +80,17 @@ def test_a_subject_filling_most_of_the_photo_is_not_cropped():
     assert frame.image.shape[:2] == (100, 100)
     assert frame.mask is not None, "other vehicles are still filtered by the mask"
     assert vehicle["crop"] == [0.0, 0.0, 100.0, 100.0]
+
+
+def test_the_framing_tuning_sets_the_crop_and_the_mask_filter():
+    image = np.zeros((100, 100, 3), np.uint8)
+    segmenter = FakeSegmenter([det("car", (20, 20, 80, 80))])
+    tuning = FramingTuning(margin=0, max_crop=1, min_inside=0.9)
+
+    frame, vehicle = VehicleFinder(segmenter, ["car"], tuning).frame(image)
+
+    assert vehicle["crop"] == [20.0, 20.0, 80.0, 80.0]
+    assert frame.min_inside == 0.9
 
 
 NO_SUBJECT = [[], [det("car", (0, 0, 10, 10))], [det("person", (0, 0, 90, 90))]]

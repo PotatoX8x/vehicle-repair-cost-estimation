@@ -22,19 +22,15 @@ from pathlib import Path
 import numpy as np
 
 from src.domain.parts import part_kind
+from src.settings import DEFAULT_TUNING, OrientationTuning
 from src.vision.frame import Frame
 
-# Within this many degrees of a straight front, rear or side view, both sides
-# (or both ends) of the car are in view and a part's position decides
-BOTH_VISIBLE = 15.0
+# Mask pixels a silhouette keeps; enough for its medians and quantiles
+SILHOUETTE_POINTS = 5000
 
-# Lamps of one end with a gap across the car wider than this share of the
-# narrower one are on two sides; closer, they are units of one lamp
-LAMPS_APART = 0.5
-
-# More than this many degrees off a straight front or rear view, a lone lamp of
-# the near end is the near one: the far one is behind the corner
-LONE_LAMP_NEAR = 45.0
+# Share of the square the subject fills, as in the Orient Anything authors'
+# preprocessing, which the model expects
+FILL = 0.85
 
 CHECKPOINTS = {
     "small": "cropsmallEx03/dino_weight.pt",
@@ -84,10 +80,12 @@ def image_axes(azimuth: float, elevation: float = 0.0) -> tuple[np.ndarray, np.n
     return project(np.array([1.0, 0.0, 0.0])), project(np.array([0.0, 1.0, 0.0]))
 
 
-def visible(azimuth: float) -> tuple[set[str], set[str]]:
+def visible(
+    azimuth: float, tuning: OrientationTuning = DEFAULT_TUNING.orientation
+) -> tuple[set[str], set[str]]:
     """Sides and ends of the car the camera can see."""
     s, c = np.sin(np.radians(azimuth)), np.cos(np.radians(azimuth))
-    limit = np.sin(np.radians(BOTH_VISIBLE))
+    limit = np.sin(np.radians(tuning.both_visible))
     sides = {"left"} if s > limit else {"right"} if s < -limit else {"left", "right"}
     ends = {"front"} if c > limit else {"rear"} if c < -limit else {"front", "rear"}
     return sides, ends
@@ -100,7 +98,7 @@ class Silhouette:
     points: np.ndarray  # (n, 2) image coordinates, subsampled
 
     @classmethod
-    def of(cls, frame: Frame, limit: int = 5000) -> "Silhouette | None":
+    def of(cls, frame: Frame, limit: int = SILHOUETTE_POINTS) -> "Silhouette | None":
         if frame.mask is None or not frame.mask.any():
             return None
         ys, xs = np.nonzero(frame.mask)
@@ -113,7 +111,7 @@ def _unit(vector: np.ndarray) -> np.ndarray | None:
     return vector / norm if norm > 1e-6 else None
 
 
-def _side_by_position(centre, silhouette, nose, left, near_end, on_end_face):
+def _side_by_position(centre, silhouette, nose, left, near_end, on_end_face, tuning):
     """Left or right from where the part lies across the car.
 
     The reference is the middle of the face the part is on: for a lamp, the band
@@ -127,19 +125,18 @@ def _side_by_position(centre, silhouette, nose, left, near_end, on_end_face):
         return None
     points = silhouette.points
     along = _unit(nose)
-    # Nearly head-on (nose shorter than 0.3, within ~17° of the front or rear at
-    # eye level) the end face is most of the silhouette, so all of it is the
-    # reference
-    if on_end_face and along is not None and np.linalg.norm(nose) > 0.3:
+    # Nearly head-on the end face is most of the silhouette and all of it is the
+    # reference; otherwise only the band at the near end
+    if on_end_face and along is not None and np.linalg.norm(nose) > tuning.head_on_nose:
         position = points @ along
         if near_end == "front":
-            points = points[position >= np.quantile(position, 0.8)]
+            points = points[position >= np.quantile(position, 1 - tuning.end_band)]
         else:
-            points = points[position <= np.quantile(position, 0.2)]
+            points = points[position <= np.quantile(position, tuning.end_band)]
     return "left" if np.asarray(centre) @ across > np.median(points @ across) else "right"
 
 
-def _end_by_position(centre, silhouette, nose):
+def _end_by_position(centre, silhouette, nose, trim):
     """Front or rear from where the part lies along the car: against the midpoint
     between nose and tail, which the near end face does not drag towards itself
     the way it drags the silhouette's centre."""
@@ -147,7 +144,7 @@ def _end_by_position(centre, silhouette, nose):
     if along is None:
         return None
     position = silhouette.points @ along
-    middle = (np.quantile(position, 0.02) + np.quantile(position, 0.98)) / 2
+    middle = (np.quantile(position, trim) + np.quantile(position, 1 - trim)) / 2
     return "front" if np.asarray(centre) @ along > middle else "rear"
 
 
@@ -158,6 +155,7 @@ def place(
     kind: str,
     side: str | None = None,
     end: str | None = None,
+    tuning: OrientationTuning = DEFAULT_TUNING.orientation,
 ) -> tuple[str | None, str | None, bool]:
     """Side and end of one part; what its label says is kept, the rest filled in.
 
@@ -180,6 +178,8 @@ def place(
         Code of the part's kind, in ``src.domain.parts.PART_KINDS``.
     side, end : str or None
         What the part's label already says.
+    tuning : OrientationTuning
+        Thresholds of the view and position rules.
 
     Returns
     -------
@@ -190,7 +190,7 @@ def place(
     """
     nose, left = image_axes(orientation.azimuth, orientation.elevation)
     a = np.radians(orientation.azimuth)
-    limit = np.sin(np.radians(BOTH_VISIBLE))
+    limit = np.sin(np.radians(tuning.both_visible))
     near_side = "left" if np.sin(a) > 0 else "right"
     near_end = "front" if np.cos(a) > 0 else "rear"
     flank_view = abs(np.sin(a)) > limit  # one flank clearly turned to the camera
@@ -212,11 +212,13 @@ def place(
     if side is None:
         side = known_side
         if side is None and silhouette is not None:
-            side = _side_by_position(centre, silhouette, nose, left, near_end, on_end_face)
+            side = _side_by_position(
+                centre, silhouette, nose, left, near_end, on_end_face, tuning
+            )
     if end is None:
         end = known_end
         if end is None and silhouette is not None:
-            end = _end_by_position(centre, silhouette, nose)
+            end = _end_by_position(centre, silhouette, nose, tuning.length_trim)
     return side, end, conflict
 
 
@@ -233,36 +235,39 @@ class Part:
 
 
 def place_parts(
-    parts: list[Part], silhouette: Silhouette | None, orientation: Orientation
+    parts: list[Part],
+    silhouette: Silhouette | None,
+    orientation: Orientation,
+    tuning: OrientationTuning = DEFAULT_TUNING.orientation,
 ) -> list[tuple[str | None, str | None, bool]]:
-    """:func:`place` for all parts of one photo, settling flank ends among them.
+    """:func:`place` for every part of one photo, with front or rear along a
+    flank settled among the parts.
 
-    Front or rear along a flank is where a single part's position is least
-    reliable: perspective enlarges the near end of the car and shifts the
-    silhouette's midpoint. The photo itself has better references:
+    Perspective enlarges the near end of the car, so one part's position along
+    a flank is a weak clue. In order:
 
-    * two parts of a kind on the same flank (two wheels): the one further
-      towards the nose is the front one;
-    * parts whose labels say front or rear (bumpers, lights, glass, labelled
-      doors): a lone part is compared with the midpoint between them.
+    1. Two parts of one kind on one flank (two wheels): the one towards the
+       nose is the front one.
+    2. A lone part: compared with the midpoint between the parts labelled
+       front and rear.
+    3. Otherwise compared with the silhouette's midpoint.
 
-    Only without either does the silhouette's midpoint decide. Left or right
-    across an end face is settled among the photo's lamps the same way (see
-    :func:`_settle_lamps`), where a silhouette lets a position decide.
+    Left or right of lamps across an end face: :func:`_settle_lamps`.
     """
     nose, left = image_axes(orientation.azimuth, orientation.elevation)
     along = _unit(nose)
     results = []
     for part in parts:
         side, end, conflict = place(
-            part.centre, silhouette, orientation, part.kind, part.side, part.end
+            part.centre, silhouette, orientation, part.kind, part.side, part.end, tuning
         )
-        open_end = part.end is None and place(part.centre, None, orientation, part.kind)[1] is None
+        known_end = place(part.centre, None, orientation, part.kind, tuning=tuning)[1]
+        open_end = part.end is None and known_end is None
         if open_end and part_kind(part.kind).face == "flank":
             end = None  # settled below, among the photo's parts
         results.append([side, end, conflict])
     if silhouette is not None:
-        _settle_lamps(parts, results, orientation, left)
+        _settle_lamps(parts, results, orientation, left, tuning)
     if along is None:
         return [tuple(r) for r in results]
 
@@ -275,7 +280,8 @@ def place_parts(
         reference = (np.mean(fronts) + np.mean(rears)) / 2
     elif silhouette is not None:
         reach = silhouette.points @ along
-        reference = (np.quantile(reach, 0.02) + np.quantile(reach, 0.98)) / 2
+        trim = tuning.length_trim
+        reference = (np.quantile(reach, trim) + np.quantile(reach, 1 - trim)) / 2
     else:
         reference = None
 
@@ -296,33 +302,36 @@ def place_parts(
 
 
 def _settle_lamps(
-    parts: list[Part], results: list[list], orientation: Orientation, left: np.ndarray
+    parts: list[Part],
+    results: list[list],
+    orientation: Orientation,
+    left: np.ndarray,
+    tuning: OrientationTuning,
 ) -> None:
-    """Left or right of lamps whose side only their position across an end face tells.
+    """Left or right of the lamps that neither label nor view places.
 
-    The silhouette's band at the near end takes in part of the flank in a
-    steep view, so the lamps are compared with each other first: where a gap
-    across the car separates them, those on either side of it are the left
-    and the right lamps. Seen well off the end without such a gap, the lamps
-    are the near one, the far one being behind the corner. That takes two
-    lamps joined by a light bar for one lamp of three units too, which the
-    boxes cannot tell apart; the damage summary then counts the far one as
-    unsure, so no lamp is priced twice. Only otherwise does the band decide,
-    as it does for a lamp without a box size.
+    1. A gap across the car wider than ``tuning.lamps_apart`` of the narrower
+       lamp splits the lamps into left and right ones.
+    2. Without one, seen more than ``tuning.lone_lamp_near`` off the end, all
+       are the near side's: the far lamp is behind the corner. Two lamps
+       joined by a light bar look the same; the damage summary counts the
+       far one as unsure.
+    3. Otherwise, and for a lamp without a box size, :func:`place`'s answer
+       from the silhouette stands.
     """
     across = _unit(left)
     if across is None:
         return
     a = np.radians(orientation.azimuth)
     near_side = "left" if np.sin(a) > 0 else "right"
-    steep = abs(np.cos(a)) < np.cos(np.radians(LONE_LAMP_NEAR))
+    steep = abs(np.cos(a)) < np.cos(np.radians(tuning.lone_lamp_near))
     lamps: dict[str, list[int]] = {}
     for index, part in enumerate(parts):
         by_position = (
             part_kind(part.kind).face == "end"
             and "side" in part_kind(part.kind).placed_by
             and part.side is None
-            and place(part.centre, None, orientation, part.kind)[0] is None
+            and place(part.centre, None, orientation, part.kind, tuning=tuning)[0] is None
         )
         if by_position:
             lamps.setdefault(part.kind, []).append(index)
@@ -342,7 +351,7 @@ def _settle_lamps(
         for (low_a, high_a, _), (low_b, high_b, _) in zip(spans, spans[1:]):
             gap = low_b - reach
             narrower = min(high_a - low_a, high_b - low_b)
-            if gap > max(1.0, LAMPS_APART * narrower) and gap > widest_gap:
+            if gap > max(1.0, tuning.lamps_apart * narrower) and gap > widest_gap:
                 widest_gap, split = gap, (reach + low_b) / 2
             reach = max(reach, high_b)
         if split is not None:
@@ -376,8 +385,7 @@ def object_image(frame: Frame) -> np.ndarray:
     y1, y2, x1, x2 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     crop = rgb[y1:y2, x1:x2].copy()
     crop[~frame.mask[y1:y2, x1:x2]] = 255
-    # The subject fills 85% of the square, as in the authors' preprocessing
-    side = int(max(crop.shape[:2]) / 0.85)
+    side = int(max(crop.shape[:2]) / FILL)
     canvas = np.full((side, side, 3), 255, dtype=np.uint8)
     top, left = (side - crop.shape[0]) // 2, (side - crop.shape[1]) // 2
     canvas[top : top + crop.shape[0], left : left + crop.shape[1]] = crop

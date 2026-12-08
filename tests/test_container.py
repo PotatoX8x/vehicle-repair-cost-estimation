@@ -2,7 +2,7 @@ import json
 
 from src.container import segmenter_classes, segmenter_options
 from src.settings import DetectorSettings, PartClass
-from src.vision.schemas import VehicleClass
+from src.vision.schemas import ModelClass
 
 
 def test_classes_are_keyed_by_their_name_in_the_weights():
@@ -13,9 +13,9 @@ def test_classes_are_keyed_by_their_name_in_the_weights():
     ])
 
     assert table == {
-        "front_left_light": VehicleClass("Front left headlight", kind="headlight",
+        "front_left_light": ModelClass("Front left headlight", kind="headlight",
                                          side="left", end="front"),
-        "hood": VehicleClass("Hood", kind="hood"),
+        "hood": ModelClass("Hood", kind="hood"),
     }
 
 

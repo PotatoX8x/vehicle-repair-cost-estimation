@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from src.domain.repair import LINE_ACTIONS
+from src.domain.status import AssessmentStatus
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
 
@@ -85,10 +86,17 @@ class UserSession(Base):
 
 class Assessment(Base):
     __tablename__ = "assessments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{s}'" for s in AssessmentStatus) + ")",
+            name="status",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    # None for assessments made before accounts existed: nobody sees them
-    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+    # Deleting an account goes through src.retention.delete_account, which
+    # deletes the photo files too; the cascade only catches what bypasses it
+    owner_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     status: Mapped[str] = mapped_column(String(16), index=True)
@@ -165,6 +173,7 @@ class CostEstimate(Base):
     rate_date: Mapped[date | None] = mapped_column(Date)
     # Day whose catalogue prices were used
     priced_on: Mapped[date] = mapped_column(Date)
+    # Messages (src/domain/messages.py)
     warnings: Mapped[list] = mapped_column(JSONType, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -192,6 +201,8 @@ class CostLine(Base):
     position: Mapped[int] = mapped_column(Integer)
     # "rear left door"; None for an allowance or damage on no detected part
     part: Mapped[str | None] = mapped_column(String(64))
+    # A code of part_kinds, without a foreign key: an estimate is a record of what
+    # was priced and outlives a kind the catalogue drops
     part_kind: Mapped[str | None] = mapped_column(String(32))
     # Damage types that led to the action
     damage: Mapped[list] = mapped_column(JSONType, default=list)
@@ -214,8 +225,9 @@ class CostLine(Base):
     # Low-confidence damage, or a part that may be the same as another line:
     # counts towards the high total only
     uncertain: Mapped[bool] = mapped_column(Boolean, default=False)
-    reason: Mapped[str] = mapped_column(Text, default="")
-    # What could not be priced, e.g. a missing labour time
+    # Why the line is priced so, a message (src/domain/messages.py)
+    reason: Mapped[dict] = mapped_column(JSONType)
+    # Messages on what could not be priced, e.g. a missing labour time
     notes: Mapped[list] = mapped_column(JSONType, default=list)
     # Codes of the price sources behind the amounts
     sources: Mapped[list] = mapped_column(JSONType, default=list)
@@ -233,6 +245,3 @@ class CostLine(Base):
 
     estimate: Mapped[CostEstimate] = relationship(back_populates="lines")
 
-
-# Registers the catalogue tables on the same metadata, which cost_lines refers to
-from src.db import catalogue  # noqa: E402, F401

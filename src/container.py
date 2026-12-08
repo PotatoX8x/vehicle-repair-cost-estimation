@@ -24,6 +24,7 @@ from src.settings import (
     StorageSettings,
     VehicleSettings,
     VisionSettings,
+    VisionTuning,
 )
 from src.storage.file_store import FileStore, S3FileStore
 
@@ -81,10 +82,10 @@ def build_app_services(settings: Settings) -> AppServices:
 
 def segmenter_classes(entries: list[PartClass]) -> dict:
     """Class table from settings, keyed by ``model``: the class name in the weights."""
-    from src.vision.schemas import VehicleClass
+    from src.vision.schemas import ModelClass
 
     return {
-        entry.model: VehicleClass(name=entry.name, kind=entry.kind, side=entry.side, end=entry.end)
+        entry.model: ModelClass(name=entry.name, kind=entry.kind, side=entry.side, end=entry.end)
         for entry in entries
     }
 
@@ -109,43 +110,51 @@ def segmenter_options(detector: DetectorSettings) -> dict:
     return options
 
 
-def build_segmenter(detector: DetectorSettings, classes: dict):
-    from src.vision.segmenter import VehicleSegmenter
+def build_segmenter(detector: DetectorSettings, classes: dict, tuning: VisionTuning):
+    from src.vision.segmenter import YoloSegmenter
 
-    return VehicleSegmenter(detector.weights, classes, **segmenter_options(detector))
+    return YoloSegmenter(
+        detector.weights,
+        classes,
+        polygon_tolerance=tuning.polygon_tolerance,
+        **segmenter_options(detector),
+    )
 
 
-def build_damage_analyzer(damage: DamageSettings):
+def build_damage_analyzer(damage: DamageSettings, tuning: VisionTuning):
     """Damage detections are labelled with their type code."""
     from src.vision.damage import DamageAnalyzer
-    from src.vision.schemas import VehicleClass
+    from src.vision.schemas import ModelClass
 
-    classes = {entry.model: VehicleClass(name=entry.type) for entry in damage.classes}
+    classes = {entry.model: ModelClass(name=entry.type) for entry in damage.classes}
     kinds = {entry.type: entry.parts for entry in damage.classes if entry.parts}
-    return DamageAnalyzer(build_segmenter(damage, classes), kinds)
+    return DamageAnalyzer(build_segmenter(damage, classes, tuning), kinds, tuning.damage)
 
 
-def build_vehicle_finder(vehicle: VehicleSettings):
-    from src.vision.schemas import VehicleClass
+def build_vehicle_finder(vehicle: VehicleSettings, tuning: VisionTuning):
+    from src.vision.schemas import ModelClass
     from src.vision.vehicle import VehicleFinder
 
-    classes = {label: VehicleClass(label) for label in vehicle.classes}
-    return VehicleFinder(build_segmenter(vehicle, classes), vehicle.classes)
+    classes = {label: ModelClass(label) for label in vehicle.classes}
+    segmenter = build_segmenter(vehicle, classes, tuning)
+    return VehicleFinder(segmenter, vehicle.classes, tuning.framing)
 
 
 def build_part_analyzer(vision: VisionSettings):
     from src.vision.parts import PartAnalyzer
 
-    segmenter = build_segmenter(vision.parts, segmenter_classes(vision.parts.classes))
+    tuning = vision.tuning
+    segmenter = build_segmenter(vision.parts, segmenter_classes(vision.parts.classes), tuning)
     orientation = vision.orientation
     if orientation is None:
-        return PartAnalyzer(segmenter)
+        return PartAnalyzer(segmenter, tuning=tuning.orientation)
     from src.vision.orientation import OrientationModel
 
     return PartAnalyzer(
         segmenter,
         OrientationModel(orientation.weights, orientation.size),
         min_confidence=orientation.min_confidence,
+        tuning=tuning.orientation,
     )
 
 
@@ -167,13 +176,15 @@ def build_worker_services(settings: Settings) -> WorkerServices:
 
     vision = settings.vision
     stages = [
-        LoadPhotosStage(file_store),
+        LoadPhotosStage(file_store, vision.tuning.max_side),
         VehicleStage(),
         PartsStage(
             build_part_analyzer(vision),
-            build_vehicle_finder(vision.vehicle) if vision.vehicle else None,
+            build_vehicle_finder(vision.vehicle, vision.tuning) if vision.vehicle else None,
         ),
-        DamageStage(build_damage_analyzer(vision.damage) if vision.damage else None),
+        DamageStage(
+            build_damage_analyzer(vision.damage, vision.tuning) if vision.damage else None
+        ),
         CostStage(session_factory, settings.cost),
     ]
     advice_queue = CeleryJobQueue(settings.queue.broker_url, ADVISE_TASK)

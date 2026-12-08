@@ -1,9 +1,8 @@
 """Pipeline stages.
 
 Each stage reads what earlier stages left in the context and returns its own
-output, which the runner stores under the stage's name. Stages marked as stubs
-return ``"stub": True`` so the UI can say the step is not built yet instead of
-showing made-up numbers.
+output, which the runner stores under the stage's name. A stage lists the
+stages whose output it reads in ``needs``.
 """
 
 import logging
@@ -15,13 +14,13 @@ import cv2
 import numpy as np
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.cost.catalogue import load_catalogue
 from src.cost.engine import estimate
 from src.cost.rates import fetch_nbu_rate, kyiv_today, usd_rate
 from src.cost.records import estimate_view, save_estimate
+from src.cost.snapshot import load_catalogue
 from src.domain.lot import vin_check_digit_ok
-from src.pipeline.context import LoadedPhoto, PipelineContext
-from src.settings import CostSettings
+from src.pipeline.context import LoadedPhoto, PipelineContext, StageSkipped
+from src.settings import DEFAULT_TUNING, CostSettings
 from src.storage.file_store import FileStore
 from src.vision.damage import DamageAnalyzer, summarise
 from src.vision.frame import Frame
@@ -29,10 +28,6 @@ from src.vision.parts import PartAnalyzer
 from src.vision.vehicle import VehicleFinder
 
 logger = logging.getLogger(__name__)
-
-# Photos are shrunk to this longest side before analysis. Auction photos are
-# usually smaller already; this caps memory for the occasional 12 MP upload
-MAX_ANALYSIS_SIDE = 2048
 
 
 def decode(data: bytes) -> np.ndarray:
@@ -42,7 +37,7 @@ def decode(data: bytes) -> np.ndarray:
     return image
 
 
-def shrink(image: np.ndarray, max_side: int = MAX_ANALYSIS_SIDE) -> tuple[np.ndarray, float]:
+def shrink(image: np.ndarray, max_side: int) -> tuple[np.ndarray, float]:
     height, width = image.shape[:2]
     longest = max(height, width)
     if longest <= max_side:
@@ -53,38 +48,35 @@ def shrink(image: np.ndarray, max_side: int = MAX_ANALYSIS_SIDE) -> tuple[np.nda
 
 
 class LoadPhotosStage:
-    """Fetch and decode every photo."""
+    """Fetch and decode every photo, shrunk to ``max_side`` at most."""
 
     name = "photos"
+    needs = ()
 
-    def __init__(self, file_store: FileStore) -> None:
+    def __init__(
+        self, file_store: FileStore, max_side: int = DEFAULT_TUNING.max_side
+    ) -> None:
         self._store = file_store
+        self._max_side = max_side
 
     def run(self, ctx: PipelineContext) -> list[dict[str, Any]]:
         output = []
         for photo in ctx.photos:
-            image, scale = shrink(decode(self._store.get(photo.storage_key)))
+            image, scale = shrink(decode(self._store.get(photo.storage_key)), self._max_side)
             ctx.images[photo.id] = LoadedPhoto(image, scale)
-            output.append({
-                "photo_id": str(photo.id),
-                # Triage (exterior / interior / engine / document) is not built
-                # yet; every photo is treated as an exterior shot
-                "view": "exterior",
-                "usable": True,
-            })
+            output.append({"photo_id": str(photo.id)})
         return output
 
 
 class VehicleStage:
-    """Vehicle identity. Uses what the user typed; VIN decoding comes next."""
+    """Vehicle identity, as the user entered it, with the VIN's check digit checked."""
 
     name = "vehicle"
+    needs = ()
 
     def run(self, ctx: PipelineContext) -> dict[str, Any]:
         lot = ctx.lot
         return {
-            "stub": True,
-            "note": "VIN decoding is not implemented yet; using the entered fields.",
             "vin": lot.vin,
             "vin_check_digit_ok": vin_check_digit_ok(lot.vin) if lot.vin else None,
             "year": lot.year,
@@ -103,6 +95,7 @@ class PartsStage:
     """
 
     name = "parts"
+    needs = ()
 
     def __init__(self, analyzer: PartAnalyzer, finder: VehicleFinder | None = None) -> None:
         self._analyzer = analyzer
@@ -134,31 +127,30 @@ class PartsStage:
 class DamageStage:
     """Damage segmentation on every photo, each damage placed on a part.
 
-    Without a damage model (no ``vision.damage`` in the settings) the stage
-    reports itself as a stub.
+    It looks at the frames the parts stage analysed, in the same run, so the
+    damage and part outlines overlap where they should. Without a damage model
+    (no ``vision.damage`` in the settings) the stage is skipped.
     """
 
     name = "damage"
+    needs = ("parts",)
 
     def __init__(self, analyzer: DamageAnalyzer | None = None) -> None:
         self._analyzer = analyzer
 
     def run(self, ctx: PipelineContext) -> dict[str, Any]:
         if self._analyzer is None:
-            return {
-                "stub": True,
-                "note": "No damage model is configured (vision.damage in settings.yaml).",
-                "damaged_parts": [],
-            }
+            raise StageSkipped("no damage model is configured (vision.damage)")
 
-        parts = {entry["photo_id"]: entry for entry in ctx.results.get("parts", [])}
+        parts = {entry["photo_id"]: entry for entry in ctx.results["parts"]}
         photos = []
         for photo in ctx.photos:
             loaded = ctx.images[photo.id]
-            frame = loaded.frame or Frame.whole(loaded.image, loaded.scale)
-            seen = parts.get(str(photo.id), {})
+            seen = parts.get(str(photo.id))
+            if loaded.frame is None or seen is None:
+                raise RuntimeError(f"the parts stage did not analyse photo {photo.id}")
             analysis = self._analyzer.analyze(
-                frame, seen.get("detections", []), seen.get("orientation")
+                loaded.frame, seen["detections"], seen["orientation"]
             )
             photos.append({"photo_id": str(photo.id), **analysis})
             logger.info("Assessment %s photo %s: %d damage(s)",
@@ -186,6 +178,7 @@ class CostStage:
     """
 
     name = "cost"
+    needs = ("damage",)
     # The runner keeps the output out of the results JSON
     stores_output = False
 
@@ -202,7 +195,7 @@ class CostStage:
         self._today = today
 
     def run(self, ctx: PipelineContext) -> dict[str, Any]:
-        damaged_parts = (ctx.results.get("damage") or {}).get("damaged_parts", [])
+        damaged_parts = ctx.results["damage"]["damaged_parts"]
         day = self._today()
         rate = usd_rate(self._sessions, day, self._fetch_rate)
         with self._sessions() as session:

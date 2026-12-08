@@ -6,14 +6,15 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
-from src.cost.catalogue import load_catalogue
 from src.cost.seed import (
     CatalogueError,
     catalogue_is_empty,
     import_csv,
     import_directory,
 )
+from src.cost.snapshot import load_catalogue
 from src.db import catalogue as tables
+from src.domain.messages import Code, message
 from tests.cost.conftest import DAY, SEED
 
 BASE = {
@@ -241,7 +242,7 @@ def test_with_the_shipped_seed_no_damage_a_rule_covers_is_priced_at_zero(session
                 }
                 (line,) = estimate([entry], LotInput(make="Toyota"), catalogue).lines
                 # Damage that does not belong on the part has no rule and is not priced
-                if line.high == 0 and line.reason != "No repair rule applies":
+                if line.high == 0 and line.reason != message(Code.NO_RULE_APPLIES):
                     free.append((kind, name, share, line.action))
     # A scratched licence plate is left as it is
     assert {(k, d) for k, d, _, _ in free} == {("license_plate", "scratch")}

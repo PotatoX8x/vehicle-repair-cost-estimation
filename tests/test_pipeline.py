@@ -20,11 +20,12 @@ from src.pipeline.stages import (
     shrink,
 )
 from src.storage.file_store import InMemoryFileStore
+from src.vision.damage import DamageAnalyzer
 from src.vision.frame import Frame
 from src.vision.orientation import Orientation
 from src.vision.parts import PartAnalyzer
 from src.vision.schemas import Detection
-from tests.conftest import image_bytes
+from tests.conftest import image_bytes, new_owner
 
 
 def detection(label, box):
@@ -70,6 +71,7 @@ def create(sessions, store, photos=1, lot=None, data=None):
             )
         )
     with sessions() as session:
+        assessment.owner_id = new_owner(session)
         session.add(assessment)
         session.commit()
     return assessment.id
@@ -80,7 +82,7 @@ def vision_stages(sessions, store, segmenter=None, **overrides):
         "photos": LoadPhotosStage(store),
         "vehicle": VehicleStage(),
         "parts": PartsStage(PartAnalyzer(segmenter or FakeSegmenter())),
-        "damage": DamageStage(),
+        "damage": DamageStage(DamageAnalyzer(FakeSegmenter())),
         "cost": CostStage(sessions, fetch_rate=lambda day: Decimal("41.5")),
     }
     stages.update(overrides)
@@ -109,8 +111,37 @@ def test_successful_run_marks_every_stage_done(setup):
     assert set(assessment.stages.values()) == {"done"}
     assert len(assessment.results["photos"]) == 2
     assert assessment.results["vehicle"]["vin_check_digit_ok"] is True
-    assert assessment.results["damage"]["stub"] is True
+    assert assessment.results["damage"]["damaged_parts"] == []
     assert "advice" in assessment.results
+
+
+def test_without_a_damage_model_the_damage_and_cost_stages_are_skipped(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    runner(sessions, store, damage=DamageStage()).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert assessment.status == "done"
+    assert (assessment.stages["damage"], assessment.stages["cost"]) == ("skipped", "skipped")
+    assert assessment.stages["advice"] == "done"
+    assert "damage" not in assessment.results
+
+
+def test_the_advice_worker_skips_what_needs_a_stage_skipped_before_it(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    PipelineRunner(
+        vision_stages(sessions, store, damage=DamageStage()), sessions, then=lambda _: None
+    ).run(assessment_id)
+
+    class NeedsCost(AdviceStage):
+        needs = ("cost",)
+
+    PipelineRunner([NeedsCost()], sessions).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert (assessment.status, assessment.stages["advice"]) == ("done", "skipped")
 
 
 def test_the_cost_is_kept_as_rows_only(setup):
@@ -260,6 +291,25 @@ def test_later_stages_see_the_outputs_as_they_are_stored(setup):
     stored = load(sessions, assessment_id).results
     assert seen["parts"] == stored["parts"]
     assert isinstance(stored["parts"][0]["detections"][0]["box"], list)
+
+
+def test_an_assessment_deleted_during_its_run_stops_it_quietly(setup, caplog):
+    caplog.set_level("INFO", logger="src.pipeline.runner")
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    class Deleting(VehicleStage):
+        def run(self, ctx):
+            with sessions() as session:
+                session.delete(session.get(Assessment, assessment_id))
+                session.commit()
+            raise RuntimeError("the estimate's assessment is gone")
+
+    runner(sessions, store, vehicle=Deleting()).run(assessment_id)
+
+    assert load(sessions, assessment_id) is None
+    assert "was deleted during its run" in caplog.text
+    assert "failed at stage" not in caplog.text
 
 
 def test_undecodable_photo_fails_the_photos_stage(setup):

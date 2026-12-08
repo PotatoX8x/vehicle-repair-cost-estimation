@@ -11,6 +11,7 @@ from src.domain.lot import LotInput
 from src.domain.status import initial_stages
 from src.pipeline.context import PipelineContext
 from src.pipeline.stages import CostStage
+from tests.conftest import new_owner
 from tests.cost.conftest import DAY, SEED
 
 DAMAGE = {
@@ -33,7 +34,12 @@ def context(sessions, lot):
     with sessions() as session:
         session.add(
             Assessment(
-                id=assessment_id, status="running", stages=initial_stages(), lot={}, results={}
+                id=assessment_id,
+                owner_id=new_owner(session),
+                status="running",
+                stages=initial_stages(),
+                lot={},
+                results={},
             )
         )
         import_directory(session, SEED)
@@ -73,9 +79,9 @@ def test_running_again_replaces_the_estimate(sessions):
         assert len(session.scalars(select(CostLine)).all()) == 1
 
 
-def test_without_a_damage_stage_only_allowances_are_priced(sessions):
+def test_without_damaged_parts_only_allowances_are_priced(sessions):
     ctx = context(sessions, LotInput(run_and_drive=False))
-    ctx.results = {"damage": {"stub": True}}
+    ctx.results = {"damage": {"photos": [], "damaged_parts": []}}
 
     out = stage(sessions).run(ctx)
 

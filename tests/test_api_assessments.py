@@ -2,6 +2,7 @@ import json
 import uuid
 from datetime import date
 
+from src.db.catalogue import AdviceRule
 from src.db.models import Assessment, CostEstimate
 from src.domain.results import Advice
 from tests.conftest import RecordingQueue, image_bytes, make_services
@@ -45,7 +46,7 @@ def test_get_returns_progress_photos_and_lot(client):
         "photos", "vehicle", "parts", "damage", "cost", "advice",
     ]
     assert body["photos"][0]["width"] == 32
-    assert body["lot"]["destination_country"] == "UA"
+    assert body["lot"]["destination_country"] is None
 
 
 def test_photo_download_returns_the_stored_bytes(client):
@@ -179,6 +180,19 @@ def test_reference_lists_choices_and_stages(client):
     assert body["part_colors"] == {"Bumper": "#ff8c00"}
     # The test settings have no damage model
     assert body["damage_types"] == []
+
+
+def test_reference_lists_the_countries_the_registration_rules_cover(client, services):
+    assert client.get("/api/v1/reference").json()["countries"] == []
+    with services.session_factory() as session:
+        for code, country in [("PL-1", "PL"), ("UA-1", "UA"), ("UA-2", "UA")]:
+            session.add(AdviceRule(
+                code=code, country=country, topic="title", text="t", source_title="s",
+                source_url="https://example.com", verified_on=date(2026, 12, 8),
+            ))
+        session.commit()
+
+    assert client.get("/api/v1/reference").json()["countries"] == ["PL", "UA"]
 
 
 def test_reference_gives_the_upload_limits_of_the_settings(client):

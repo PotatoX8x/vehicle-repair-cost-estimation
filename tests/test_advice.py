@@ -9,6 +9,7 @@ from tenacity import RetryCallState, Retrying, wait_random_exponential
 
 from src.advice.advisor import PROMPT_VERSION, Advisor, known_numbers, problems
 from src.domain.lot import LotInput
+from src.domain.messages import Code, message
 from src.llm import (
     PROVIDERS,
     LLMClient,
@@ -66,7 +67,9 @@ RESULTS = {
                 "high_usd": 700.0,
                 "uncertain": False,
                 "assumed": False,
-                "reason": "Dent over 12% of the part",
+                "reason": message(
+                    Code.ACTION_FOR_DAMAGE, action="replace", damage="dent", percent=12
+                ),
                 "notes": [],
             }
         ],
@@ -114,10 +117,16 @@ def test_without_a_model_the_template_sums_up_the_numbers():
 
     assert result["source"] == "template"
     assert result["verdict"] is None
-    assert result["summary"] == (
-        "Damage was found on 1 part. The repair is estimated at $4,688 ($2,473 to $6,904). "
-        "That is 26% of the retail value."
+    assert result["summary"] is None
+    assert result["outline"] == message(
+        Code.TEMPLATE_SUMMARY,
+        damaged_parts=1,
+        expected_usd=4688.37,
+        low_usd=2473.12,
+        high_usd=6903.62,
+        repair_ratio=0.2605,
     )
+    assert result["note"] == message(Code.NO_MODEL)
     assert result["calls"] == []
 
 
@@ -156,7 +165,9 @@ def test_answers_rejected_every_time_fall_back_to_the_template():
     result, _ = advise(invented, invented)
 
     assert result["source"] == "template"
-    assert result["note"].startswith("The language model's answer was rejected")
+    assert result["note"] == message(
+        Code.ANSWER_REJECTED, problem="it uses numbers that are not in the facts (1450)."
+    )
     assert len(result["calls"]) == 2
 
 
@@ -164,7 +175,7 @@ def test_a_provider_error_falls_back_to_the_template_with_its_reason():
     result, _ = advise(LLMError("ANTHROPIC_API_KEY is not set."))
 
     assert result["source"] == "template"
-    assert result["note"] == "The language model gave no answer: ANTHROPIC_API_KEY is not set."
+    assert result["note"] == message(Code.NO_ANSWER, error="ANTHROPIC_API_KEY is not set.")
 
 
 def test_a_registration_note_must_cite_a_rule_that_was_given():

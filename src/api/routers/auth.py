@@ -1,12 +1,14 @@
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.api.dependencies import current_user, get_services, get_session
 from src.api.limiter import limit, limiter
-from src.api.schemas import Credentials, NewAccount, UserRead
-from src.auth.passwords import HashingBusy
+from src.api.schemas import Credentials, NewAccount, PasswordCheck, UserRead
+from src.auth.passwords import HashingBusy, verify_password
 from src.auth.sessions import (
     COOKIE_NAME,
     AccountDisabled,
@@ -18,8 +20,12 @@ from src.auth.sessions import (
     start_session,
 )
 from src.container import AppServices
-from src.db.models import User
+from src.db.models import Assessment, User
+from src.domain.status import AssessmentStatus
+from src.retention import delete_account
 from src.settings import AuthSettings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
 
@@ -109,3 +115,45 @@ def logout(request: Request, session: _Session) -> Response:
 @limiter.limit(limit("default"))
 def me(request: Request, user: Annotated[User, Depends(current_user)]) -> UserRead:
     return UserRead(email=user.email)
+
+
+@router.delete(
+    "/account",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete the account with its assessments and photos",
+)
+@limiter.limit(limit("auth"))
+def delete_own_account(
+    request: Request,
+    body: PasswordCheck,
+    services: _Services,
+    session: _Session,
+    user: Annotated[User, Depends(current_user)],
+) -> Response:
+    """Needs the password again. Refused while an assessment is being processed."""
+    try:
+        correct = verify_password(body.password, user.password_hash)
+    except HashingBusy as exc:
+        raise _busy(exc) from exc
+    if not correct:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong password.")
+    active = session.scalars(
+        select(Assessment.id).where(
+            Assessment.owner_id == user.id,
+            Assessment.status.in_([AssessmentStatus.QUEUED, AssessmentStatus.RUNNING]),
+        )
+    ).first()
+    if active is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "An assessment is still being processed; try again later."
+        )
+    try:
+        delete_account(session, services.file_store, user)
+    except Exception as exc:
+        logger.exception("Could not delete account %s", user.id)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "File storage is unavailable."
+        ) from exc
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(COOKIE_NAME, httponly=True, samesite="lax")
+    return response

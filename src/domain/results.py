@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from src.domain.messages import Message
+
 Side = Literal["left", "right"]
 End = Literal["front", "rear"]
 Verdict = Literal["reasonable", "caution", "avoid"]
@@ -29,13 +31,9 @@ class Result(BaseModel):
 
 class PhotoCheck(Result):
     photo_id: str
-    view: str
-    usable: bool
 
 
 class VehicleIdentity(Result):
-    stub: bool
-    note: str | None
     vin: str | None
     vin_check_digit_ok: bool | None
     year: int | None
@@ -152,10 +150,7 @@ class DamagedPart(Result):
 
 
 class DamageResult(Result):
-    # No damage model is configured
-    stub: bool = False
-    note: str | None = None
-    photos: list[PhotoDamage] = []
+    photos: list[PhotoDamage]
     damaged_parts: list[DamagedPart]
 
 
@@ -177,8 +172,8 @@ class CostLine(Result):
     high_usd: float
     assumed: bool
     uncertain: bool
-    reason: str
-    notes: list[str]
+    reason: Message
+    notes: list[Message]
     sources: list[str]
     scope: Scope | None
     variants: list[str]
@@ -205,7 +200,7 @@ class CostResult(Result):
     repair_ratio: float | None
     lead_time_days: int | None
     lines: list[CostLine]
-    warnings: list[str]
+    warnings: list[Message]
     sources: list[PriceSourceRef]
     # NBU hryvnias per dollar, for display only
     uah_per_usd: float | None
@@ -246,7 +241,9 @@ class Advice(Result):
     source: Literal["llm", "template"]
     # None from the template
     verdict: Verdict | None
-    summary: str
+    # The model's words; None from the template, which sums up the figures in ``outline``
+    summary: str | None
+    outline: Message | None = None
     reasons: list[str]
     risks: list[Risk]
     registration_notes: list[RegistrationNote]
@@ -254,7 +251,7 @@ class Advice(Result):
     checklist_before_bidding: list[str]
     confidence: Level | None
     # Why the template was used
-    note: str | None
+    note: Message | None
     rules: list[RuleFact]
     calls: list[ModelCall]
 

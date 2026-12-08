@@ -1,4 +1,5 @@
 import { api, ApiError, SignInRequired } from './api.js';
+import { ACTIONS, SEGMENT_BASIS, VERDICTS, countryName, render, useReference } from './messages.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const POLL_MS = 1200;
@@ -57,7 +58,12 @@ function labelOf(list, value) {
 }
 
 async function loadReference() {
-  if (!reference) reference = await api.reference();
+  if (!reference) {
+    const loaded = await api.reference();
+    loaded.countries = loaded.countries.map((code) => ({ value: code, label: countryName(code) }));
+    useReference(loaded);
+    reference = loaded;
+  }
   return reference;
 }
 
@@ -261,7 +267,7 @@ const TRI = [
 function lotFields(ref) {
   return [
     { name: 'vin', label: 'VIN', type: 'text', attrs: { maxlength: 17, placeholder: '17 characters' } },
-    { name: 'year', label: 'Year', type: 'number', attrs: { min: 1950, max: 2030 } },
+    { name: 'year', label: 'Year', type: 'number', attrs: { min: 1950, max: new Date().getFullYear() + 2 } },
     { name: 'make', label: 'Make', type: 'text', attrs: { placeholder: 'Toyota' } },
     { name: 'model', label: 'Model', type: 'text', attrs: { placeholder: 'Camry' } },
     { name: 'trim', label: 'Trim', type: 'text', attrs: { placeholder: 'SE' } },
@@ -281,7 +287,7 @@ function lotFields(ref) {
     { name: 'current_bid', label: 'Current bid, $', type: 'number', attrs: { min: 0, step: 25 } },
     { name: 'auction', label: 'Auction', type: 'select', options: [{ value: '', label: '—' }, ...ref.auctions] },
     { name: 'lot_number', label: 'Lot number', type: 'text' },
-    { name: 'destination_country', label: 'Register in', type: 'select', options: ref.countries, value: 'UA' },
+    { name: 'destination_country', label: 'Register in', type: 'select', options: ref.countries, value: ref.countries[0]?.value },
     { name: 'reference_url', label: 'Lot link', type: 'text', wide: true, attrs: { placeholder: 'https://…' } },
     { name: 'description', label: 'Description / notes from the lot card', type: 'textarea', wide: true },
   ];
@@ -842,15 +848,15 @@ function moveTooltip(tooltip, box, event) {
 function stageCard(title, data, stage, busy) {
   const result = data.results[stage];
   let body;
-  if (!result) body = h('p', { class: 'muted' }, busy ? 'Waiting…' : 'Not available.');
-  else if (result.stub) body = h('p', { class: 'stub-note' }, result.note || 'Not implemented yet.');
+  if (data.stages.find((s) => s.name === stage)?.status === 'skipped') body = h('p', { class: 'muted' }, 'Skipped.');
+  else if (!result) body = h('p', { class: 'muted' }, busy ? 'Waiting…' : 'Not available.');
   else body = h('pre', {}, JSON.stringify(result, null, 2));
   return h('section', { class: 'panel' }, h('h2', { class: 'panel-title' }, title), body);
 }
 
 function damageCard(data, busy) {
   const result = data.results.damage;
-  if (!result || result.stub) return stageCard('Damage', data, 'damage', busy);
+  if (!result) return stageCard('Damage', data, 'damage', busy);
 
   const parts = result.damaged_parts;
   const body = parts.length === 0
@@ -867,11 +873,7 @@ function damageCard(data, busy) {
   return h('section', { class: 'panel' }, h('h2', { class: 'panel-title' }, 'Damage'), body);
 }
 
-const VERDICTS = {
-  reasonable: { text: 'Reasonable to bid', tone: 'is-ok' },
-  caution: { text: 'Bid with caution', tone: 'is-warn' },
-  avoid: { text: 'Best avoided', tone: 'is-bad' },
-};
+const VERDICT_TONES = { reasonable: 'is-ok', caution: 'is-warn', avoid: 'is-bad' };
 
 function adviceList(title, items, render = (item) => item) {
   if (!items?.length) return null;
@@ -885,15 +887,16 @@ function adviceCard(data, busy) {
   if (!result) return stageCard('Recommendation', data, 'advice', busy);
 
   const verdict = VERDICTS[result.verdict];
+  const summary = result.summary ?? (result.outline ? render(result.outline) : '');
   const given = result.rules || [];
   const rules = Object.fromEntries(given.map((rule) => [rule.id, rule]));
 
   return h('section', { class: 'panel' },
     h('h2', { class: 'panel-title' }, 'Recommendation'),
-    verdict ? h('div', { class: `verdict ${verdict.tone}` }, verdict.text,
+    verdict ? h('div', { class: `verdict ${VERDICT_TONES[result.verdict]}` }, verdict,
       result.confidence ? h('span', { class: 'verdict-confidence' }, `${result.confidence} confidence`) : null) : null,
-    result.note ? h('p', { class: 'stub-note' }, result.note) : null,
-    h('p', { class: 'advice-summary' }, result.summary),
+    result.note ? h('p', { class: 'stub-note' }, render(result.note)) : null,
+    h('p', { class: 'advice-summary' }, summary),
     adviceList('Reasons', result.reasons),
     adviceList('Risks', result.risks, (r) => [h('span', { class: `severity is-${r.severity}` }, r.severity), ` ${r.risk}`]),
     adviceList('Registration', result.registration_notes, (n) => [n.note, ' ', ruleLink(rules[n.rule_id], n.rule_id)]),
@@ -910,16 +913,6 @@ function ruleLink(rule, id) {
     h('a', { href: rule.source_url, target: '_blank', rel: 'noopener noreferrer', title: rule.source }, rule.id),
     `, checked ${rule.verified_on})`);
 }
-
-const ACTIONS = {
-  replace: 'Replace',
-  repair_heavy: 'Heavy repair',
-  repair_light: 'Light repair',
-  refinish: 'Refinish',
-  allowance: 'Allowance',
-  none: 'Not priced',
-};
-const SEGMENT_BASIS = { model: 'from the model', make: 'from the make', default: 'make not listed' };
 
 function usd(value) {
   return `$${Math.round(value).toLocaleString('en-US')}`;
@@ -950,10 +943,10 @@ function costLine(line) {
       h('div', {}, name,
         line.assumed ? h('span', { class: 'cost-flag', title: 'Implied by the lot details' }, 'assumed') : null,
         line.uncertain ? h('span', { class: 'cost-flag', title: 'Low-confidence damage, or a part that may be the same as another line or one more of its kind: counts towards the high total only' }, 'unsure') : null),
-      h('div', { class: 'cost-detail' }, line.reason),
+      h('div', { class: 'cost-detail' }, render(line.reason)),
       detail ? h('div', { class: 'cost-detail' }, detail) : null,
       where ? h('div', { class: 'cost-detail' }, where) : null,
-      line.notes.length ? h('div', { class: 'cost-detail is-note' }, line.notes.join('; ')) : null),
+      line.notes.length ? h('div', { class: 'cost-detail is-note' }, line.notes.map(render).join('; ')) : null),
     h('td', {}, ACTIONS[line.action] ?? line.action),
     h('td', { class: 'num' }, line.high_usd ? span(line.low_usd, line.high_usd) : '—'));
 }
@@ -991,7 +984,7 @@ function costCard(data, busy) {
   return h('section', { class: 'panel cost-panel' },
     h('h2', { class: 'panel-title' }, 'Repair cost'),
     total,
-    result.warnings.length ? h('ul', { class: 'cost-warnings' }, result.warnings.map((w) => h('li', {}, w))) : null,
+    result.warnings.length ? h('ul', { class: 'cost-warnings' }, result.warnings.map((w) => h('li', {}, render(w)))) : null,
     lines,
     h('p', { class: 'cost-foot' }, foot));
 }
@@ -1031,7 +1024,7 @@ function drawFacts(lot) {
 
 function recommendationCell(item) {
   const verdict = VERDICTS[item.verdict];
-  if (verdict) return h('td', { class: `verdict-text ${verdict.tone}` }, verdict.text);
+  if (verdict) return h('td', { class: `verdict-text ${VERDICT_TONES[item.verdict]}` }, verdict);
   const pending = { queued: 'In progress', running: 'In progress', failed: 'Failed' }[item.status];
   return h('td', { class: 'muted' }, pending || '—');
 }
