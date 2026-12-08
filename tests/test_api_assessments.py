@@ -212,3 +212,61 @@ def test_cross_origin_requests_may_only_read_create_and_delete():
 
         assert preflight("DELETE").status_code == 200
         assert preflight("PUT").status_code == 400
+
+
+def finish(services, assessment_id, status="done"):
+    with services.session_factory() as session:
+        assessment = session.get(Assessment, uuid.UUID(assessment_id))
+        assessment.status = status
+        assessment.stages = {name: "done" for name in assessment.stages}
+        assessment.results = {"advice": {"verdict": "caution"}}
+        assessment.error = "advice: model down" if status == "failed" else None
+        assessment.attempts = 2
+        session.add(CostEstimate(
+            assessment_id=assessment.id,
+            segment="mid",
+            segment_basis="default",
+            low_usd=100,
+            expected_usd=150,
+            high_usd=200,
+            priced_on=date(2026, 12, 7),
+        ))
+        session.commit()
+
+
+def test_a_rerun_clears_the_results_and_queues_the_job_again(client, services):
+    assessment_id = post(client, [jpeg()]).json()["id"]
+    finish(services, assessment_id, "failed")
+
+    response = client.post(f"/api/v1/assessments/{assessment_id}/rerun")
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    assert services.job_queue.queued == [uuid.UUID(assessment_id)] * 2
+    body = client.get(f"/api/v1/assessments/{assessment_id}").json()
+    assert (body["status"], body["error"], body["results"]) == ("queued", None, {})
+    assert {stage["status"] for stage in body["stages"]} == {"pending"}
+    with services.session_factory() as session:
+        assert session.query(CostEstimate).count() == 0
+        assert session.get(Assessment, uuid.UUID(assessment_id)).attempts == 0
+    assert len(services.file_store.objects) == 1
+
+
+def test_an_assessment_still_being_processed_cannot_be_rerun(client, services):
+    assessment_id = post(client, [jpeg()]).json()["id"]
+
+    response = client.post(f"/api/v1/assessments/{assessment_id}/rerun")
+
+    assert response.status_code == 409
+    assert services.job_queue.queued == [uuid.UUID(assessment_id)]
+
+
+def test_a_rerun_while_the_queue_is_down_fails_the_assessment(client, services):
+    assessment_id = post(client, [jpeg()]).json()["id"]
+    finish(services, assessment_id)
+    services.job_queue.fail = True
+
+    response = client.post(f"/api/v1/assessments/{assessment_id}/rerun")
+
+    assert response.status_code == 503
+    assert client.get(f"/api/v1/assessments/{assessment_id}").json()["status"] == "failed"

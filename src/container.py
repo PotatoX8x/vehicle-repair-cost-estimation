@@ -14,7 +14,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.session import make_engine, make_session_factory
-from src.jobs.queue import ADVISE_TASK, CeleryJobQueue, JobQueue
+from src.jobs.queue import ADVISE_TASK, CeleryJobQueue, JobQueue, JobSettings
 from src.pipeline.runner import PipelineRunner
 from src.storage.file_store import FileStore, S3FileStore
 
@@ -49,6 +49,7 @@ class AdviceServices:
     runner: PipelineRunner
     # Assessments older than this are deleted; None keeps them
     retention_days: int | None
+    jobs: JobSettings
 
 
 def build_file_store(config: dict) -> S3FileStore:
@@ -194,7 +195,12 @@ def build_worker_services(config: dict) -> WorkerServices:
         engine=engine,
         session_factory=session_factory,
         file_store=file_store,
-        runner=PipelineRunner(stages, session_factory, then=advice_queue.enqueue),
+        runner=PipelineRunner(
+            stages,
+            session_factory,
+            then=advice_queue.enqueue,
+            max_attempts=JobSettings.from_config(config).max_attempts,
+        ),
     )
 
 
@@ -212,11 +218,17 @@ def build_advice_services(config: dict) -> AdviceServices:
         build_llm((config.get("llm") or {}).get("advice")), RuleBase(session_factory)
     )
     days = (config.get("retention") or {}).get("days")
+    jobs = JobSettings.from_config(config)
     return AdviceServices(
         config=config,
         engine=engine,
         session_factory=session_factory,
         file_store=build_file_store(config),
-        runner=PipelineRunner([AdviceStage(advisor, session_factory)], session_factory),
+        runner=PipelineRunner(
+            [AdviceStage(advisor, session_factory)],
+            session_factory,
+            max_attempts=jobs.max_attempts,
+        ),
         retention_days=None if days is None else int(days),
+        jobs=jobs,
     )

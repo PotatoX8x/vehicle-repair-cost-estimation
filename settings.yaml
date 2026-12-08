@@ -41,6 +41,19 @@ storage:
 queue:
   broker_url: ${REDIS_URL:-redis://127.0.0.1:6379/0}
 
+# What happens to a job that runs too long, keeps failing or goes missing
+jobs:
+  # Seconds one task may take: the vision stages, or the recommendation. Past
+  # it the assessment fails. The prefork pool enforces it, the solo pool cannot
+  time_limit: 900
+  # Deliveries of one job before its assessment fails, so a photo that stops
+  # the worker is not retried forever
+  max_attempts: 3
+  # Queued or running assessments with no progress for this long are failed,
+  # checked every 5 minutes; more than time_limit. A backlog longer than this
+  # fails the jobs still waiting in it
+  stale_after_minutes: 30
+
 # Repair cost, from the catalogue in the database (python -m src.cost seed).
 # Amounts are US dollars, shown in hryvnias at the NBU rate
 cost:

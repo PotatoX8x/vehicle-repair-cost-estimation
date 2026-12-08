@@ -2,6 +2,7 @@ import logging
 import uuid
 from collections.abc import Callable, Sequence
 
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.core import tracing
@@ -25,6 +26,10 @@ class PipelineRunner:
     stage whose ``stores_output`` is false keeps its output in the context
     only, for the stages after it in the same run.
 
+    Jobs are delivered at least once, so a run starts only for an assessment
+    that is queued or running, and each delivery is counted: a job that kept
+    stopping the worker fails once it is delivered ``max_attempts`` times.
+
     Parameters
     ----------
     stages : Sequence[Stage]
@@ -34,6 +39,8 @@ class PipelineRunner:
         Database sessions.
     then : callable, optional
         Queues the assessment for the remaining stages once these are done.
+    max_attempts : int
+        Deliveries of one job before the assessment is failed.
     """
 
     def __init__(
@@ -41,6 +48,7 @@ class PipelineRunner:
         stages: Sequence[Stage],
         session_factory: sessionmaker[Session],
         then: Callable[[uuid.UUID], None] | None = None,
+        max_attempts: int = 3,
     ) -> None:
         names = tuple(stage.name for stage in stages)
         start = STAGE_NAMES.index(names[0]) if names and names[0] in STAGE_NAMES else -1
@@ -55,6 +63,7 @@ class PipelineRunner:
         self._rest = rest
         self._sessions = session_factory
         self._then = then
+        self._max_attempts = max_attempts
 
     def run(self, assessment_id: uuid.UUID) -> None:
         ctx = self._start(assessment_id)
@@ -73,7 +82,7 @@ class PipelineRunner:
             trace.set_outputs({"status": status.value})
 
     def _run_stages(self, assessment_id: uuid.UUID, ctx: PipelineContext) -> AssessmentStatus:
-        for index, stage in enumerate(self._stages):
+        for stage in self._stages:
             self._update(assessment_id, stage=(stage.name, StageStatus.RUNNING))
             try:
                 with tracing.span(stage.name, "TASK") as step:
@@ -81,10 +90,25 @@ class PipelineRunner:
                     # Nested, as MLflow takes a top-level "model" key (the car's
                     # model in the vehicle stage) for the LLM model of the span
                     step.set_outputs({stage.name: tracing.preview(output)})
+            except SoftTimeLimitExceeded:
+                logger.error(
+                    "Assessment %s hit the time limit at stage %s", assessment_id, stage.name
+                )
+                self._fail(
+                    assessment_id,
+                    stage.name,
+                    self._stage_names_after(stage.name),
+                    f"{stage.name}: the run took longer than its time limit.",
+                )
+                return AssessmentStatus.FAILED
             except Exception as exc:
                 logger.exception("Assessment %s failed at stage %s", assessment_id, stage.name)
-                skipped = [later.name for later in self._stages[index + 1:]] + list(self._rest)
-                self._fail(assessment_id, stage.name, skipped, f"{stage.name}: {exc}")
+                self._fail(
+                    assessment_id,
+                    stage.name,
+                    self._stage_names_after(stage.name),
+                    f"{stage.name}: {exc}",
+                )
                 return AssessmentStatus.FAILED
             ctx.results[stage.name] = output
             stored = (stage.name, output) if getattr(stage, "stores_output", True) else None
@@ -98,6 +122,11 @@ class PipelineRunner:
 
     def _hand_over(self, assessment_id: uuid.UUID) -> AssessmentStatus:
         """Queue the remaining stages; the assessment stays running meanwhile."""
+        with self._sessions() as session:
+            assessment = session.get(Assessment, assessment_id)
+            if assessment is not None:
+                assessment.attempts = 0
+                session.commit()
         try:
             self._then(assessment_id)
         except Exception as exc:
@@ -107,11 +136,46 @@ class PipelineRunner:
             return AssessmentStatus.FAILED
         return AssessmentStatus.RUNNING
 
+    def _first_unfinished(self, stages: dict[str, str]) -> str:
+        """This runner's first stage that is not done."""
+        for stage in self._stages:
+            if stages.get(stage.name) != StageStatus.DONE:
+                return stage.name
+        return self._stages[-1].name
+
+    def _stage_names_after(self, name: str) -> list[str]:
+        """The stages after ``name``: this runner's, then those handed over."""
+        names = [stage.name for stage in self._stages]
+        return names[names.index(name) + 1:] + list(self._rest)
+
     def _start(self, assessment_id: uuid.UUID) -> PipelineContext | None:
         with self._sessions() as session:
             assessment = session.get(Assessment, assessment_id)
             if assessment is None:
                 logger.warning("Assessment %s not found; dropping the job", assessment_id)
+                return None
+            if assessment.status not in (AssessmentStatus.QUEUED, AssessmentStatus.RUNNING):
+                # A duplicate delivery, or one for a run that was already failed
+                logger.warning(
+                    "Assessment %s is %s; dropping the job", assessment_id, assessment.status
+                )
+                return None
+            assessment.attempts += 1
+            if assessment.attempts > self._max_attempts:
+                session.commit()
+                stage = self._first_unfinished(assessment.stages)
+                later = self._stage_names_after(stage)
+                logger.error(
+                    "Assessment %s delivered %d times; failing it",
+                    assessment_id, assessment.attempts,
+                )
+                self._fail(
+                    assessment_id,
+                    stage,
+                    later,
+                    f"{stage}: the worker stopped during this step "
+                    f"{self._max_attempts} times; giving up.",
+                )
                 return None
             assessment.status = AssessmentStatus.RUNNING.value
             assessment.error = None

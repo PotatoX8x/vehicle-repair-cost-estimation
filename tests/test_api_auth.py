@@ -144,6 +144,7 @@ def test_someone_elses_assessment_is_not_found(app):
         assert other.get(f"/api/v1/assessments/{assessment_id}").status_code == 404
         assert other.get(photo_url).status_code == 404
         assert other.delete(f"/api/v1/assessments/{assessment_id}").status_code == 404
+        assert other.post(f"/api/v1/assessments/{assessment_id}/rerun").status_code == 404
 
 
 def test_deleting_an_assessment_removes_its_photos_and_estimate(client, services):

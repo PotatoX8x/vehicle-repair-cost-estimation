@@ -164,7 +164,8 @@ services:
       - -B
       - --schedule=/tmp/celerybeat-schedule
       - --loglevel=info
-      - --pool=solo
+      - --pool=prefork
+      - --concurrency=1
     environment:
       <<: *app-env
       # Only this worker calls the language model

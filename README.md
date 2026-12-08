@@ -13,7 +13,8 @@ browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments,
              │       └──────► SeaweedFS (S3)  photo files
              └─► Redis (Celery) ──► worker ──► vehicle, part, orientation and damage models,
                                      │          repair cost
-                                     └─► advisor ──► recommendation (LLM), hourly purge
+                                     └─► advisor ──► recommendation (LLM), hourly purge,
+                                                     failing stalled runs
 ```
 
 - **API** (`src/api`) validates uploads, stores photos, records the assessment,
@@ -30,6 +31,13 @@ browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments,
 - **Advisor** (`src/worker/advice_app.py`) writes the recommendation, so a slow
   language model never holds up the next car's photos, and once an hour deletes
   expired data. It runs on the worker's image but loads no vision model.
+- **Failures** are contained by the `jobs` block in `settings.yaml`. A job past
+  `time_limit` fails its assessment. A job delivered `max_attempts` times (each
+  time the worker died running it) fails at the step it kept stopping in. Every
+  5 minutes the advisor fails queued or running assessments with no progress
+  for `stale_after_minutes`, as when a job was lost. A failed or finished
+  assessment can be run again from its page (`POST /api/v1/assessments/{id}/rerun`),
+  on its stored photos and the current cost catalogue.
 - **UI** (`web/`) is plain JS served by the API: sign-in, new assessment form,
   result page with part overlays and the repair cost, history.
 - **Database** schema is managed by Alembic migrations (`src/db/migrations`).
@@ -87,8 +95,11 @@ celery -A src.worker.celery_app worker --loglevel=info --pool=solo
 celery -A src.worker.advice_app worker -Q advice --loglevel=info --pool=solo
 ```
 
-The advisor's hourly purge needs `-B` as well, which Celery does not support on
-Windows; under Docker it is on.
+Windows has no prefork pool, so these commands use `--pool=solo`, which cannot
+enforce `jobs.time_limit`. The advisor's maintenance schedule (the hourly purge,
+and failing runs with no progress) needs `-B` as well, which Celery does not
+support on Windows. Under Docker the workers use a one-process prefork pool with
+both.
 
 A change to the models in `src/db` needs a migration:
 

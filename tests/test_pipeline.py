@@ -266,3 +266,92 @@ def test_large_photos_are_shrunk_and_coordinates_scaled_back(setup):
     segmenter = FakeSegmenter([detection("Bumper", (10.0, 20.0, 30.0, 40.0))])
     out = PartAnalyzer(segmenter).analyze(Frame.whole(small, scale))
     assert out["detections"][0]["box"] == [20.0, 40.0, 60.0, 80.0]
+
+
+def test_a_finished_assessment_is_not_run_again(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    runner(sessions, store).run(assessment_id)
+    finished = load(sessions, assessment_id).updated_at
+
+    runner(sessions, store).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert (assessment.status, assessment.updated_at) == ("done", finished)
+
+
+def test_a_failed_assessment_is_not_run_again(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    with sessions() as session:
+        session.get(Assessment, assessment_id).status = "failed"
+        session.commit()
+
+    runner(sessions, store).run(assessment_id)
+
+    assert set(load(sessions, assessment_id).stages.values()) == {"pending"}
+
+
+def test_a_job_delivered_too_often_fails_at_the_step_it_kept_stopping_in(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    with sessions() as session:
+        assessment = session.get(Assessment, assessment_id)
+        assessment.status = "running"
+        assessment.stages = {**assessment.stages, "photos": "done", "vehicle": "done",
+                             "parts": "running"}
+        assessment.attempts = 2
+        session.commit()
+
+    PipelineRunner(vision_stages(sessions, store), sessions, then=print, max_attempts=2).run(
+        assessment_id
+    )
+
+    assessment = load(sessions, assessment_id)
+    assert assessment.status == "failed"
+    assert assessment.attempts == 3
+    assert assessment.error == "parts: the worker stopped during this step 2 times; giving up."
+    assert [assessment.stages[name] for name in ("vehicle", "parts", "damage", "advice")] == [
+        "done", "failed", "skipped", "skipped",
+    ]
+
+
+def test_each_delivery_is_counted(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    runner(sessions, store).run(assessment_id)
+
+    assert load(sessions, assessment_id).attempts == 1
+
+
+def test_the_hand_over_starts_the_count_again_for_the_next_worker(setup):
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+    counted = []
+
+    def hand_over(handed_id):
+        counted.append(load(sessions, handed_id).attempts)
+
+    PipelineRunner(vision_stages(sessions, store), sessions, then=hand_over).run(assessment_id)
+
+    assert counted == [0]
+
+
+def test_a_stage_past_the_time_limit_fails_with_a_plain_message(setup):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    sessions, store = setup
+    assessment_id = create(sessions, store)
+
+    class Slow:
+        name = "damage"
+
+        def run(self, ctx):
+            raise SoftTimeLimitExceeded()
+
+    runner(sessions, store, damage=Slow()).run(assessment_id)
+
+    assessment = load(sessions, assessment_id)
+    assert assessment.error == "damage: the run took longer than its time limit."
+    assert (assessment.stages["damage"], assessment.stages["cost"]) == ("failed", "skipped")

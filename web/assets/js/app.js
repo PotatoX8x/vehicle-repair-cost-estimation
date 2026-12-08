@@ -532,7 +532,8 @@ function drawResult(state) {
 
   const head = h('div', { class: 'page-head' },
     h('h1', {}, data.title || 'Assessment'),
-    h('span', { class: 'muted' }, formatTime(data.created_at)));
+    h('span', { class: 'muted' }, formatTime(data.created_at)),
+    busy ? null : rerunButton(data));
 
   // replaceChildren would print a null as the text "null"
   view.replaceChildren(...[
@@ -545,6 +546,28 @@ function drawResult(state) {
     costCard(data, busy),
     drawFacts(data.lot),
   ].filter(Boolean));
+}
+
+// Runs every step again on the stored photos, with today's prices; the
+// polling starts over through route()
+function rerunButton(data) {
+  const button = h('button', {
+    class: 'button button-secondary',
+    type: 'button',
+    title: 'Run every step again on these photos, with the current prices',
+    onclick: async () => {
+      button.disabled = true;
+      try {
+        await api.rerun(data.id);
+        route();
+      } catch (err) {
+        if (err instanceof SignInRequired) { route(); return; }
+        button.disabled = false;
+        button.closest('.page-head').after(errorBox(err.message));
+      }
+    },
+  }, 'Run again');
+  return button;
 }
 
 function drawViewer(state) {

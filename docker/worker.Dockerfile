@@ -40,4 +40,6 @@ COPY src ./src
 RUN mkdir -p models runs && chown appuser:appuser models runs
 USER appuser
 
-CMD ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=info", "--pool=solo"]
+# One pool child runs the jobs, so the parent can enforce jobs.time_limit and
+# survive a child that dies
+CMD ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=info", "--pool=prefork", "--concurrency=1"]

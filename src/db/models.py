@@ -99,6 +99,9 @@ class Assessment(Base):
     # Stage name -> that stage's output; the cost stage's is in cost_estimates
     results: Mapped[dict] = mapped_column(JSONType, default=dict)
     error: Mapped[str | None] = mapped_column(Text, default=None)
+    # Deliveries of the job now running; a hand-over to the next worker and a
+    # re-run start the count again
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now

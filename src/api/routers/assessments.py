@@ -77,6 +77,21 @@ def _owned(session: Session, assessment_id: uuid.UUID, user: User) -> Assessment
     return assessment
 
 
+def _queue(services: AppServices, session: Session, assessment: Assessment) -> None:
+    """Send the assessment's job to the worker; fail it with a 503 when the
+    queue cannot take it."""
+    try:
+        services.job_queue.enqueue(assessment.id)
+    except Exception as exc:
+        logger.exception("Could not queue assessment %s", assessment.id)
+        assessment.status = AssessmentStatus.FAILED.value
+        assessment.error = "The job queue is unavailable."
+        session.commit()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable."
+        ) from exc
+
+
 def _to_read(session: Session, assessment: Assessment) -> AssessmentRead:
     lot = LotInput.model_validate(assessment.lot)
     results = dict(assessment.results)
@@ -196,17 +211,7 @@ def create_assessment(
         _discard(services, stored)
         raise
 
-    try:
-        services.job_queue.enqueue(assessment.id)
-    except Exception as exc:
-        logger.exception("Could not queue assessment %s", assessment.id)
-        assessment.status = AssessmentStatus.FAILED.value
-        assessment.error = "The job queue is unavailable."
-        session.commit()
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable."
-        ) from exc
-
+    _queue(services, session, assessment)
     logger.info("Queued assessment %s with %d photo(s)", assessment.id, len(uploads))
     return AssessmentCreated(id=assessment.id, status=assessment.status)
 
@@ -247,6 +252,44 @@ def list_assessments(
 )
 def get_assessment(assessment_id: uuid.UUID, session: _Session, user: _User) -> AssessmentRead:
     return _to_read(session, _owned(session, assessment_id, user))
+
+
+@router.post(
+    "/assessments/{assessment_id}/rerun",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AssessmentCreated,
+    summary="Run a finished or failed assessment again on its stored photos",
+    responses={409: {"description": "The assessment is still queued or running."}},
+)
+@limiter.limit(limit("create"))
+def rerun_assessment(
+    request: Request,
+    assessment_id: uuid.UUID,
+    services: _Services,
+    session: _Session,
+    user: _User,
+) -> AssessmentCreated:
+    """Clear the results and the cost estimate and queue every stage again, as
+    after a catalogue update or a failure."""
+    assessment = _owned(session, assessment_id, user)
+    if assessment.status in (AssessmentStatus.QUEUED, AssessmentStatus.RUNNING):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The assessment is still being processed.")
+
+    estimate = session.scalars(
+        select(CostEstimate).where(CostEstimate.assessment_id == assessment.id)
+    ).first()
+    if estimate is not None:
+        session.delete(estimate)
+    assessment.status = AssessmentStatus.QUEUED.value
+    assessment.stages = initial_stages()
+    assessment.results = {}
+    assessment.error = None
+    assessment.attempts = 0
+    session.commit()
+
+    _queue(services, session, assessment)
+    logger.info("Queued assessment %s again", assessment.id)
+    return AssessmentCreated(id=assessment.id, status=assessment.status)
 
 
 @router.delete(
