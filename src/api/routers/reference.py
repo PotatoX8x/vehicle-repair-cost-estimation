@@ -1,9 +1,10 @@
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from src.api.dependencies import get_services
+from src.api.limiter import limit, limiter
 from src.api.uploads import UploadLimits
 from src.auth import passwords
 from src.container import AppServices
@@ -36,7 +37,10 @@ def _hex(color: list[int]) -> str:
 
 
 @router.get("/reference", summary="Choice lists and labels for the lot form and the result view")
-def reference(services: Annotated[AppServices, Depends(get_services)]) -> dict[str, Any]:
+@limiter.limit(limit("default"))
+def reference(
+    request: Request, services: Annotated[AppServices, Depends(get_services)]
+) -> dict[str, Any]:
     """One source of truth for enums and limits, so the UI never hard-codes them."""
     vision = services.config.get("vision", {})
     part_classes = (vision.get("parts") or {}).get("classes", [])

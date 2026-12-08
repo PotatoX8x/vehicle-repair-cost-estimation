@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+import threading
 
 R = 8
 P = 1
@@ -19,22 +20,41 @@ SALT_BYTES = 16
 MIN_LENGTH = 8
 MAX_LENGTH = 256
 
+# Hashes computed at once per process. Each takes about 128 MiB at the default
+# cost, and the rate limit is per address, so without this a burst of sign-ins
+# from many addresses could exhaust the memory
+MAX_CONCURRENT = 2
+# Seconds a request waits for its turn before it is turned away, so waiting
+# requests do not hold every thread of the API's pool
+WAIT_SECONDS = 10.0
+
+_turns = threading.BoundedSemaphore(MAX_CONCURRENT)
+
+
+class HashingBusy(RuntimeError):
+    """Too many passwords are being hashed at once; the request may be retried."""
+
 
 def _b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
 def _derive(password: str, salt: bytes, log_n: int, r: int, p: int) -> bytes:
-    n = 2**log_n
-    return hashlib.scrypt(
-        password.encode("utf-8"),
-        salt=salt,
-        n=n,
-        r=r,
-        p=p,
-        maxmem=2 * 128 * r * n * p,
-        dklen=KEY_BYTES,
-    )
+    if not _turns.acquire(timeout=WAIT_SECONDS):
+        raise HashingBusy("Too many sign-ins at once. Try again in a moment.")
+    try:
+        n = 2**log_n
+        return hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=n,
+            r=r,
+            p=p,
+            maxmem=2 * 128 * r * n * p,
+            dklen=KEY_BYTES,
+        )
+    finally:
+        _turns.release()
 
 
 def hash_password(password: str, log_n: int = 17) -> str:

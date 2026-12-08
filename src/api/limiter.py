@@ -2,7 +2,10 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 DEFAULT_LIMITS = {
-    "default": "120/minute",
+    # Every API route without a limit of its own, per address. A result page polls
+    # every 1.2 s and loads up to 30 photos, so a user with two tabs open
+    # stays under it
+    "default": "300/minute",
     "create": "10/minute",
     # Sign-up and sign-in, per address: slows down password guessing
     "auth": "10/minute",
@@ -29,6 +32,8 @@ def limit(name: str):
     return resolve
 
 
+# Every API route names its limit with @limiter.limit; slowapi's default limits
+# and middleware cannot see routes of included routers, so none are used.
 # Counters live where RATELIMIT_STORAGE_URL points (Redis under Compose, so every
 # API process shares them), in process memory without it, and in memory while
 # that store is down

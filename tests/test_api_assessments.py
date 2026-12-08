@@ -270,3 +270,33 @@ def test_a_rerun_while_the_queue_is_down_fails_the_assessment(client, services):
 
     assert response.status_code == 503
     assert client.get(f"/api/v1/assessments/{assessment_id}").json()["status"] == "failed"
+
+
+def test_an_unchanged_assessment_is_answered_304(client):
+    assessment_id = post(client, [jpeg()]).json()["id"]
+    first = client.get(f"/api/v1/assessments/{assessment_id}")
+
+    again = client.get(
+        f"/api/v1/assessments/{assessment_id}", headers={"If-None-Match": first.headers["ETag"]}
+    )
+
+    assert first.headers["Cache-Control"] == "private, no-cache"
+    assert again.status_code == 304
+    assert again.content == b""
+    assert again.headers["ETag"] == first.headers["ETag"]
+
+
+def test_a_changed_assessment_is_sent_again_with_a_new_etag(client, services):
+    assessment_id = post(client, [jpeg()]).json()["id"]
+    etag = client.get(f"/api/v1/assessments/{assessment_id}").headers["ETag"]
+    with services.session_factory() as session:
+        session.get(Assessment, uuid.UUID(assessment_id)).status = "running"
+        session.commit()
+
+    response = client.get(
+        f"/api/v1/assessments/{assessment_id}", headers={"If-None-Match": etag}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "running"
+    assert response.headers["ETag"] != etag

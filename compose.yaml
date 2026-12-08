@@ -113,8 +113,10 @@ services:
       - ./src:/app/src:ro
       - ./web:/app/web:ro
       - ./settings.yaml:/app/settings.yaml:ro
+    # This machine only; API_BIND=0.0.0.0 opens it to the network, which sends
+    # the session cookie in clear text unless the site is served over HTTPS
     ports:
-      - "8000:8000"
+      - "${API_BIND:-127.0.0.1}:8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully

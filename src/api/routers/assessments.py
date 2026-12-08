@@ -1,6 +1,8 @@
+import hashlib
 import json
 import logging
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import (
@@ -217,41 +219,84 @@ def create_assessment(
 
 
 @router.get("/assessments", response_model=list[AssessmentSummary], summary="Recent assessments")
+@limiter.limit(limit("default"))
 def list_assessments(
+    request: Request,
     session: _Session,
     user: _User,
     limit_: Annotated[int, Query(alias="limit", ge=1, le=100)] = 20,
 ) -> list[AssessmentSummary]:
+    # The columns the list shows; the results document, with every outline, stays unread
     rows = session.execute(
-        select(Assessment, CostEstimate.low_usd, CostEstimate.high_usd)
+        select(
+            Assessment.id,
+            Assessment.status,
+            Assessment.created_at,
+            Assessment.lot,
+            Assessment.results[("advice", "verdict")].as_string().label("verdict"),
+            CostEstimate.low_usd,
+            CostEstimate.high_usd,
+        )
         .outerjoin(CostEstimate, CostEstimate.assessment_id == Assessment.id)
         .where(Assessment.owner_id == user.id)
         .order_by(Assessment.created_at.desc())
         .limit(limit_)
     ).all()
     summaries = []
-    for assessment, low, high in rows:
-        lot = LotInput.model_validate(assessment.lot)
+    for row in rows:
+        lot = LotInput.model_validate(row.lot)
         summaries.append(AssessmentSummary(
-            id=assessment.id,
-            status=assessment.status,
+            id=row.id,
+            status=row.status,
             title=lot.title(),
-            created_at=assessment.created_at,
+            created_at=row.created_at,
             current_bid=lot.current_bid,
-            repair_low_usd=None if low is None else float(low),
-            repair_high_usd=None if high is None else float(high),
-            verdict=(assessment.results.get("advice") or {}).get("verdict"),
+            repair_low_usd=None if row.low_usd is None else float(row.low_usd),
+            repair_high_usd=None if row.high_usd is None else float(row.high_usd),
+            verdict=row.verdict,
         ))
     return summaries
+
+
+def _etag(assessment_id: uuid.UUID, updated_at: datetime) -> str:
+    """Weak, as the catalogue's source titles in the estimate may change under it."""
+    digest = hashlib.sha256(f"{assessment_id}:{updated_at.isoformat()}".encode()).hexdigest()
+    return f'W/"{digest[:20]}"'
+
+
+def _matches(request: Request, etag: str) -> bool:
+    sent = request.headers.get("if-none-match", "")
+    return etag in (tag.strip() for tag in sent.split(","))
 
 
 @router.get(
     "/assessments/{assessment_id}",
     response_model=AssessmentRead,
     summary="Status, progress and results of an assessment",
+    responses={304: {"description": "Unchanged since the ETag sent in If-None-Match."}},
 )
-def get_assessment(assessment_id: uuid.UUID, session: _Session, user: _User) -> AssessmentRead:
-    return _to_read(session, _owned(session, assessment_id, user))
+@limiter.limit(limit("default"))
+def get_assessment(
+    assessment_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    session: _Session,
+    user: _User,
+) -> AssessmentRead | Response:
+    """Every change to the assessment moves ``updated_at``, which the ETag is
+    made from: a poll with a current ETag is answered 304 without loading the
+    results."""
+    row = session.execute(
+        select(Assessment.owner_id, Assessment.updated_at).where(Assessment.id == assessment_id)
+    ).first()
+    if row is None or row.owner_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Assessment not found.")
+    # no-cache: the browser keeps the answer but asks every time whether it changed
+    headers = {"ETag": _etag(assessment_id, row.updated_at), "Cache-Control": "private, no-cache"}
+    if _matches(request, headers["ETag"]):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    response.headers.update(headers)
+    return _to_read(session, session.get(Assessment, assessment_id))
 
 
 @router.post(
@@ -297,8 +342,9 @@ def rerun_assessment(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete an assessment with its photos and estimate",
 )
+@limiter.limit(limit("default"))
 def delete_assessment(
-    assessment_id: uuid.UUID, services: _Services, session: _Session, user: _User
+    request: Request, assessment_id: uuid.UUID, services: _Services, session: _Session, user: _User
 ) -> Response:
     assessment = _owned(session, assessment_id, user)
     try:
@@ -317,7 +363,9 @@ def delete_assessment(
     responses={200: {"content": {"image/jpeg": {}, "image/png": {}, "image/webp": {}}}},
     summary="Download a stored photo",
 )
+@limiter.limit(limit("default"))
 def get_photo(
+    request: Request,
     assessment_id: uuid.UUID,
     photo_id: uuid.UUID,
     services: _Services,

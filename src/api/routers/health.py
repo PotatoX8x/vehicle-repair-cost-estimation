@@ -28,6 +28,7 @@ def _database(services: AppServices) -> None:
         connection.execute(text("SELECT 1"))
 
 
+# Not rate limited: orchestrators poll it, and a limited answer would read as an outage
 @router.get("/health", response_model=HealthResponse)
 def health(services: Annotated[AppServices, Depends(get_services)]) -> HealthResponse:
     """The API and every service it depends on. Unauthenticated, for orchestrators."""

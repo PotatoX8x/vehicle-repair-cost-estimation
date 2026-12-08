@@ -7,8 +7,10 @@ api:
   # Larger images are rejected outright
   max_megapixels: 50
   # Counters are kept where RATELIMIT_STORAGE_URL points (src/api/limiter.py)
+  # Per address; static files, the page itself and the health check are not counted
   rate_limit:
-    default: ${RATE_LIMIT_DEFAULT:-120/minute}
+    # Every API route without a limit of its own
+    default: ${RATE_LIMIT_DEFAULT:-300/minute}
     create: ${RATE_LIMIT_CREATE:-10/minute}
     # Sign-up and sign-in
     auth: ${RATE_LIMIT_AUTH:-10/minute}

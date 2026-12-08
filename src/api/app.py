@@ -14,7 +14,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 
 from src.api.limiter import configure_limits, limiter
 from src.api.routers import assessments, auth, health, reference
@@ -59,7 +58,6 @@ def create_app(services: AppServices | None = None) -> FastAPI:
 
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-    app.add_middleware(SlowAPIMiddleware)
 
     origins = api_config.get("allowed_origins", "")
     if isinstance(origins, str):

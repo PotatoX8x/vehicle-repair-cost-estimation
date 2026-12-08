@@ -3,6 +3,14 @@
 // Thrown on 401, so the app can show the sign-in view
 export class SignInRequired extends Error {}
 
+// Any other answer that is not OK, with its HTTP status
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
 function describe(detail) {
   if (Array.isArray(detail)) {
     // FastAPI / pydantic validation errors
@@ -20,9 +28,9 @@ export async function apiFetch(path, opts = {}) {
 
   if (!res.ok) {
     if (res.status === 401 && !opts.signingIn) throw new SignInRequired('Sign in first.');
-    if (res.status === 429) throw new Error('Rate limit reached. Try again shortly.');
+    if (res.status === 429) throw new ApiError('Rate limit reached. Try again shortly.', 429);
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(describe(err.detail));
+    throw new ApiError(describe(err.detail), res.status);
   }
   if (res.status === 204) return null;
   return res.json();

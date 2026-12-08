@@ -67,7 +67,9 @@ schema up to date and makes the cost catalogue equal the files in
 
 Open http://localhost:8000. The API docs are at http://localhost:8000/docs, the
 SeaweedFS file browser at http://localhost:8888 and the MLflow traces at
-http://localhost:5000.
+http://localhost:5000. Every port is bound to this machine only. `API_BIND=0.0.0.0`
+in `.env` opens the API to the network. Without HTTPS, the session cookie then
+crosses it in clear text.
 
 The worker runs on CPU by default. For an NVIDIA GPU:
 
@@ -118,6 +120,12 @@ sees, and may delete, only their own assessments; anyone else's answer as not
 found. The `auth` block in `settings.yaml` sets how long a session lasts, the
 scrypt cost and whether the cookie is HTTPS-only (turn that on when the site is
 served over HTTPS).
+
+At most two password hashes run at once per API process, as each takes about
+128 MiB. A sign-in that waits more than 10 seconds for its turn is answered 503
+with `Retry-After`. Signing in with an unknown email takes as long as with a
+known one. Signing up still says when an email is taken. Every API route is rate
+limited per address (`api.rate_limit`); the health check is not.
 
 Assessments are kept for the days `retention.days` gives (30): the advisor
 deletes older ones every hour, photo files included, along with expired

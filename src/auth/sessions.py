@@ -5,6 +5,7 @@ only its SHA-256, so a leaked table signs no one in. Signing out deletes the
 row, which ends the session at once.
 """
 
+import functools
 import hashlib
 import re
 import secrets
@@ -84,6 +85,12 @@ def register(session: Session, email: str, password: str, settings: AuthSettings
     return user
 
 
+@functools.cache
+def _stand_in_hash(cost: int) -> str:
+    """A hash no password matches, made once per process and cost."""
+    return hash_password(secrets.token_urlsafe(16), cost)
+
+
 def authenticate(session: Session, email: str, password: str, settings: AuthSettings) -> User:
     try:
         email = normalise_email(email)
@@ -91,8 +98,9 @@ def authenticate(session: Session, email: str, password: str, settings: AuthSett
         email = ""
     user = session.scalars(select(User).where(User.email == email)).first()
     if user is None:
-        # Spend the same time as for a known address, so timing tells nothing
-        verify_password(password, hash_password("", settings.password_cost))
+        # One hash, as for a known address, so the time taken does not tell
+        # whether the address has an account
+        verify_password(password, _stand_in_hash(settings.password_cost))
         raise AuthError("Wrong email or password.")
     if not verify_password(password, user.password_hash):
         raise AuthError("Wrong email or password.")

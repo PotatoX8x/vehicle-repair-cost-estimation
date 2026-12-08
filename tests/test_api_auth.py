@@ -137,11 +137,15 @@ def test_someone_elses_assessment_is_not_found(app):
     with TestClient(app) as owner, TestClient(app) as other:
         sign_up(owner)
         assessment_id = create(owner)
-        photo_url = owner.get(f"/api/v1/assessments/{assessment_id}").json()["photos"][0]["url"]
+        seen = owner.get(f"/api/v1/assessments/{assessment_id}")
+        photo_url = seen.json()["photos"][0]["url"]
         sign_up(other, "other@example.com")
 
         assert other.get("/api/v1/assessments").json() == []
         assert other.get(f"/api/v1/assessments/{assessment_id}").status_code == 404
+        assert other.get(
+            f"/api/v1/assessments/{assessment_id}", headers={"If-None-Match": seen.headers["ETag"]}
+        ).status_code == 404
         assert other.get(photo_url).status_code == 404
         assert other.delete(f"/api/v1/assessments/{assessment_id}").status_code == 404
         assert other.post(f"/api/v1/assessments/{assessment_id}/rerun").status_code == 404
@@ -228,3 +232,83 @@ def test_the_sign_up_form_gets_the_password_length_the_api_enforces(anonymous):
 
     assert sign_up(anonymous, password="x" * (length["min"] - 1)).status_code == 422
     assert sign_up(anonymous, password="x" * length["min"]).status_code == 201
+
+
+def count_hashes(monkeypatch):
+    from src.auth import passwords
+
+    calls = []
+    real = passwords._derive
+
+    def counting(*args):
+        calls.append(args[2])
+        return real(*args)
+
+    monkeypatch.setattr(passwords, "_derive", counting)
+    return calls
+
+
+def test_an_unknown_email_costs_as_many_hashes_as_a_known_one(anonymous, monkeypatch):
+    sign_up(anonymous)
+    wrong = {"email": "nobody@example.com", "password": PASSWORD}
+    anonymous.post("/api/v1/auth/login", json=wrong)
+    calls = count_hashes(monkeypatch)
+
+    anonymous.post("/api/v1/auth/login", json=wrong)
+    unknown = len(calls)
+    anonymous.post("/api/v1/auth/login", json={"email": "owner@example.com", "password": "x" * 9})
+
+    assert unknown == len(calls) - unknown == 1
+
+
+def test_sign_in_is_turned_away_while_every_hashing_turn_is_taken(anonymous, monkeypatch):
+    from src.auth import passwords
+
+    sign_up(anonymous)
+    monkeypatch.setattr(passwords, "WAIT_SECONDS", 0.01)
+    for _ in range(passwords.MAX_CONCURRENT):
+        passwords._turns.acquire()
+    try:
+        response = anonymous.post(
+            "/api/v1/auth/login", json={"email": "owner@example.com", "password": PASSWORD}
+        )
+    finally:
+        for _ in range(passwords.MAX_CONCURRENT):
+            passwords._turns.release()
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "5"
+    assert response.json()["detail"] == "Too many sign-ins at once. Try again in a moment."
+
+
+def test_routes_without_their_own_limit_get_the_default_one():
+    from src.api.app import create_app
+    from src.api.limiter import limiter
+    from tests.conftest import make_services
+
+    services = make_services()
+    services.config["api"]["rate_limit"] = {"default": "2/minute"}
+    limiter._storage.reset()
+    try:
+        with TestClient(create_app(services)) as client:
+            answers = [client.get("/api/v1/reference").status_code for _ in range(3)]
+            health = [client.get("/api/health").status_code for _ in range(3)]
+    finally:
+        limiter._storage.reset()
+
+    assert answers == [200, 200, 429]
+    assert health == [200, 200, 200]
+
+
+def test_every_api_route_but_the_health_check_has_a_rate_limit():
+    from src.api.limiter import limiter
+    from src.api.routers import assessments, auth, reference
+
+    endpoints = {
+        f"{route.endpoint.__module__}.{route.endpoint.__name__}"
+        for router in (assessments.router, auth.router, reference.router)
+        for route in router.routes
+    }
+
+    limited = {*limiter._route_limits, *limiter._dynamic_route_limits}
+    assert endpoints - limited == set()

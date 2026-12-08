@@ -1,7 +1,9 @@
-import { api, SignInRequired } from './api.js';
+import { api, ApiError, SignInRequired } from './api.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const POLL_MS = 1200;
+// Longest wait between retries while the server cannot be reached
+const RETRY_MAX_MS = 30000;
 const ACCEPT = 'image/jpeg,image/png,image/webp';
 
 const view = document.getElementById('view');
@@ -510,19 +512,59 @@ function fillLot(form, fields, lot) {
   return problems;
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Resolves once the tab is shown, so a hidden tab stops polling
+function whenVisible() {
+  if (!document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    document.addEventListener('visibilitychange', function shown() {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', shown);
+      resolve();
+    });
+  });
+}
+
+// Worth retrying: no answer at all, a rate limit, or a server error (a 502
+// while the API restarts). Anything else would fail again
+function transient(err) {
+  return !(err instanceof ApiError) || err.status === 429 || err.status >= 500;
+}
+
+// Polls until the run ends. The server answers 304 while nothing changed. A
+// failed poll keeps the last view on screen and is retried with growing waits
 async function renderResult(id, token) {
-  const state = { photo: 0, showParts: true, showDamage: true, showOrientation: false, showVehicle: false, lastUpdate: null, data: null };
+  const state = { photo: 0, showParts: true, showDamage: true, showOrientation: false, showVehicle: false, lastUpdate: null, data: null, offline: false };
+  let failures = 0;
 
   while (token === routeToken) {
-    const data = await api.get(id);
+    let data;
+    try {
+      data = await api.get(id);
+    } catch (err) {
+      if (!state.data || !transient(err)) throw err;
+      if (token !== routeToken) return;
+      failures += 1;
+      if (!state.offline) {
+        state.offline = true;
+        drawResult(state);
+      }
+      await sleep(Math.min(POLL_MS * 2 ** failures, RETRY_MAX_MS));
+      await whenVisible();
+      continue;
+    }
     if (token !== routeToken) return;
-    if (data.updated_at !== state.lastUpdate) {
+    failures = 0;
+    if (data.updated_at !== state.lastUpdate || state.offline) {
       state.lastUpdate = data.updated_at;
       state.data = data;
+      state.offline = false;
       drawResult(state);
     }
     if (data.status !== 'queued' && data.status !== 'running') return;
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    await sleep(POLL_MS);
+    await whenVisible();
   }
 }
 
@@ -538,6 +580,7 @@ function drawResult(state) {
   // replaceChildren would print a null as the text "null"
   view.replaceChildren(...[
     head,
+    state.offline ? h('p', { class: 'notice notice-warn' }, 'Connection lost. Retrying…') : null,
     data.error ? errorBox(data.error) : null,
     drawViewer(state),
     h('div', { class: 'cards' },
