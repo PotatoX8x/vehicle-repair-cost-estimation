@@ -53,12 +53,12 @@ def test_a_class_listed_twice_is_refused():
 def test_codes_the_catalogue_lacks_are_reported():
     settings = vision(
         [part("front_door", "door"), part("hood", "hood")],
-        [damage("dent", "dent"), damage("tire_flat", "flat_tyre")],
+        [damage("dent", "dent"), damage("tire_flat", "flat_tire")],
     )
 
     assert catalogue_problems(settings, {"door"}, {"dent", "scratch"}) == [
         "part kind 'hood' has no row in part_kinds",
-        "damage type 'flat_tyre' has no damage rule",
+        "damage type 'flat_tire' has no damage rule",
     ]
 
 

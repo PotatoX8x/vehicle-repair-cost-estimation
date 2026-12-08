@@ -135,7 +135,7 @@ def test_two_wheels_on_a_flank_are_told_apart_by_their_order():
 
 
 def test_a_lone_wheel_is_compared_with_the_labelled_front_and_rear():
-    # The front bumper and the trunk are labelled; the wheel lies nearer the bumper
+    # The front bumper and the trunk are labeled; the wheel lies nearer the bumper
     parts = [
         Part((10, 60), "bumper", end="front"),
         Part((90, 50), "trunk", end="rear"),

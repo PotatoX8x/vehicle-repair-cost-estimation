@@ -122,7 +122,7 @@ def build_segmenter(detector: DetectorSettings, classes: dict, tuning: VisionTun
 
 
 def build_damage_analyzer(damage: DamageSettings, tuning: VisionTuning):
-    """Damage detections are labelled with their type code."""
+    """Damage detections are labeled with their type code."""
     from src.vision.damage import DamageAnalyzer
     from src.vision.schemas import ModelClass
 

@@ -260,7 +260,7 @@ def list_assessments(
 
 
 def _etag(assessment_id: uuid.UUID, updated_at: datetime) -> str:
-    """Weak, as the catalogue's source titles in the estimate may change under it."""
+    """Weak, as the catalog's source titles in the estimate may change under it."""
     digest = hashlib.sha256(f"{assessment_id}:{updated_at.isoformat()}".encode()).hexdigest()
     return f'W/"{digest[:20]}"'
 
@@ -316,7 +316,7 @@ def rerun_assessment(
     user: _User,
 ) -> AssessmentCreated:
     """Clear the results and the cost estimate and queue every stage again, as
-    after a catalogue update or a failure."""
+    after a catalog update or a failure."""
     assessment = _owned(session, assessment_id, user)
     if assessment.status in (AssessmentStatus.QUEUED, AssessmentStatus.RUNNING):
         raise HTTPException(status.HTTP_409_CONFLICT, "The assessment is still being processed.")

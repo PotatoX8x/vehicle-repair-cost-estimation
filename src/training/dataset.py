@@ -55,13 +55,13 @@ def link_or_copy(source: Path, target: Path) -> None:
 
 
 def format_polygon(class_id: int, points) -> str:
-    """One YOLO segmentation line from normalised ``(x, y)`` points."""
+    """One YOLO segmentation line from normalized ``(x, y)`` points."""
     coords = " ".join(f"{min(max(float(v), 0.0), 1.0):.6f}" for point in points for v in point)
     return f"{class_id} {coords}"
 
 
 def format_box(class_id: int, cx: float, cy: float, w: float, h: float) -> str:
-    """One YOLO detection line from a normalised centre box."""
+    """One YOLO detection line from a normalized center box."""
     values = (min(max(v, 0.0), 1.0) for v in (cx, cy, w, h))
     return f"{class_id} " + " ".join(f"{v:.6f}" for v in values)
 

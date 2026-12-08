@@ -55,12 +55,12 @@ jobs:
   # fails the jobs still waiting in it
   stale_after_minutes: 30
 
-# Repair cost, from the catalogue in the database (python -m src.cost seed).
+# Repair cost, from the catalog in the database (python -m src.cost seed).
 # Amounts are US dollars, shown in hryvnias at the NBU rate
 cost:
-  # For makes the catalogue does not list
+  # For makes the catalog does not list
   default_segment: mid
-  # Damage detected with less confidence counts towards the high total only
+  # Damage detected with less confidence counts toward the high total only
   min_confidence: 0.5
 
 # MLflow traces of the worker's runs: a trace per assessment, a span per stage,
@@ -93,7 +93,7 @@ llm:
 vision:
   # Subject vehicle: an off-the-shelf COCO model finds every vehicle, the large
   # and central one is cropped and the part and damage models only look at it
-  # Remove the block to analyse the whole photo
+  # Remove the block to analyze the whole photo
   vehicle:
     weights: ${PROJECT_ROOT}/models/pretrained/yolo26s-seg.pt
     conf: 0.4
@@ -125,7 +125,7 @@ vision:
       - {model: roof, name: Roof, kind: roof, color: [120, 200, 120]}
       - {model: trunk, name: Trunk, kind: trunk, color: [150, 90, 40]}
       - {model: grille, name: Grille, kind: grille, color: [110, 110, 110]}
-      - {model: windshield, name: Windscreen, kind: windscreen, color: [80, 190, 255]}
+      - {model: windshield, name: Windshield, kind: windshield, color: [80, 190, 255]}
       - {model: back_windshield, name: Rear glass, kind: rear_glass, color: [140, 120, 255]}
       - {model: front_window, name: Front window, kind: window, end: front, color: [120, 220, 255]}
       - {model: back_window, name: Rear window, kind: window, end: rear, color: [160, 160, 255]}
@@ -146,15 +146,18 @@ vision:
   # stage
   damage:
     weights: ${PROJECT_ROOT}/models/damage.pt
+    # Above the card's F1-optimal threshold, so doubtful damage never reaches the
+    # cost and the recommendation
+    conf: 0.5
     # model: class name in the weights; type: the code costs/seed/damage_rules.csv
     #   prices; name: UI label
     classes:
       - {model: dent, type: dent, name: Dent, color: [255, 64, 64]}
       - {model: scratch, type: scratch, name: Scratch, color: [255, 214, 0]}
       - {model: crack, type: crack, name: Crack, color: [255, 120, 0]}
-      - {model: glass_shatter, type: glass_shatter, name: Glass shatter, color: [0, 200, 255], parts: [windscreen, rear_glass, window]}
+      - {model: glass_shatter, type: glass_shatter, name: Glass shatter, color: [0, 200, 255], parts: [windshield, rear_glass, window]}
       - {model: lamp_broken, type: broken_lamp, name: Broken lamp, color: [200, 80, 255], parts: [headlight, rear_light]}
-      - {model: tire_flat, type: flat_tyre, name: Flat tyre, color: [120, 255, 80], parts: [wheel]}
+      - {model: tire_flat, type: flat_tire, name: Flat tire, color: [120, 255, 80], parts: [wheel]}
 
   # Thresholds of the framing, part naming and damage heuristics, each with its
   # default and meaning in VisionTuning (src/settings.py). Set one here only to

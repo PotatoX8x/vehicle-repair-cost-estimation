@@ -142,7 +142,7 @@ def part_instances(
       (``DamageTuning.sliver``), is split off.
     - Of several parts with one full name, the name means the near one: the
       largest, or a smaller one that the frame cuts and that lies furthest
-      towards the named side (by ``orientation``). Near a straight side view
+      toward the named side (by ``orientation``). Near a straight side view
       size alone decides.
     - A light or window whose pieces do not all touch may be two parts (two
       lights joined by a light bar), and goes into ``several``. A named one
@@ -394,7 +394,7 @@ class DamageAnalyzer:
         parts: list[dict[str, Any]] | None = None,
         orientation: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Analyse one photo.
+        """Analyze one photo.
 
         Parameters
         ----------

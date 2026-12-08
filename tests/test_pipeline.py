@@ -228,7 +228,7 @@ def test_parts_are_named_from_the_orientation(setup):
     runner(sessions, store, segmenter, parts=parts).run(assessment_id)
 
     (photo,) = load(sessions, assessment_id).results["parts"]
-    # Two wheels on the right flank: the one further towards the nose is the front one
+    # Two wheels on the right flank: the one further toward the nose is the front one
     assert [(d["name"], d["side"], d["end"]) for d in photo["detections"]] == [
         ("rear right wheel", "right", "rear"),
         ("front right wheel", "right", "front"),

@@ -1,5 +1,6 @@
 import { api, ApiError, SignInRequired } from './api.js';
 import { ACTIONS, SEGMENT_BASIS, VERDICTS, countryName, render, useReference } from './messages.js';
+import { zip } from './zip.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const POLL_MS = 1200;
@@ -13,6 +14,8 @@ let reference = null;
 let user = null;
 // Bumped on every navigation so a stale poll loop knows to stop
 let routeToken = 0;
+// Frees what the shown page holds (photo previews) before the next one is drawn
+let leaveView = () => {};
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -36,7 +39,7 @@ function errorBox(message) {
   return h('p', { class: 'error' }, message);
 }
 
-// Line icons drawn with the text colour; trusted constants, so innerHTML is safe
+// Line icons drawn with the text color; trusted constants, so innerHTML is safe
 const ICONS = {
   trash:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
@@ -81,6 +84,8 @@ function showAccount() {
 
 async function route() {
   const token = ++routeToken;
+  leaveView();
+  leaveView = () => {};
   const hash = location.hash || '#/';
   const match = hash.match(/^#\/assessments\/([0-9a-f-]{36})$/);
   try {
@@ -119,12 +124,23 @@ document.getElementById('sign-out').addEventListener('click', async () => {
 });
 
 window.addEventListener('hashchange', route);
+
+// A link to the page already shown changes no hash, so it would do nothing;
+// it draws the page afresh instead (New assessment starts an empty form)
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href^="#"]');
+  if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (link.getAttribute('href') !== (location.hash || '#/')) return;
+  e.preventDefault();
+  route();
+});
+
 route();
 
 // Mirrors the server's check, which has the last word
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// A labelled input with a message line under it, outside the label so a click
+// A labeled input with a message line under it, outside the label so a click
 // on the message does not focus the input
 function checkedField(input, label) {
   const message = h('span', { class: 'field-message', 'aria-live': 'polite' });
@@ -280,7 +296,7 @@ function lotFields(ref) {
     { name: 'title_type', label: 'Title / sale document', type: 'select', options: ref.title_types, value: 'unknown' },
     { name: 'primary_damage', label: 'Primary damage', type: 'select', options: ref.damage_zones, value: 'unknown' },
     { name: 'secondary_damage', label: 'Secondary damage', type: 'select', options: [{ value: '', label: '—' }, ...ref.damage_zones] },
-    { name: 'run_and_drive', label: 'Run and drive', type: 'tri' },
+    { name: 'run_condition', label: 'Runs', type: 'select', options: ref.run_conditions, value: 'unknown' },
     { name: 'keys_present', label: 'Keys', type: 'tri' },
     { name: 'airbags_deployed', label: 'Airbags deployed', type: 'tri' },
     { name: 'est_retail_value', label: 'Est. retail value, $', type: 'number', attrs: { min: 0, step: 100 } },
@@ -335,12 +351,18 @@ function renderNew() {
   const fields = lotFields(reference);
   const { max_photos: maxPhotos, max_upload_mb: maxMb } = reference.limits;
   const files = [];
+  leaveView = () => files.splice(0).forEach((item) => URL.revokeObjectURL(item.url));
 
   const input = h('input', { type: 'file', accept: ACCEPT, multiple: true, hidden: true });
   const thumbs = h('div', { class: 'thumbs' });
   const counter = h('span', { class: 'muted' });
   const errorSlot = h('div');
   const submit = h('button', { class: 'button', type: 'submit', disabled: true }, 'Run assessment');
+  const exportButton = h('button', {
+    class: 'button button-secondary', type: 'button', disabled: true,
+    title: 'Save the details and the photos as a lot folder: lot.json and the photos it lists',
+    onclick: () => exportLot(),
+  }, 'Export lot folder…');
 
   function refreshPhotos() {
     thumbs.replaceChildren(...files.map((item, index) => h('div', { class: 'thumb' },
@@ -352,6 +374,7 @@ function renderNew() {
     )));
     counter.textContent = `${files.length} / ${maxPhotos} photos`;
     submit.disabled = files.length === 0;
+    exportButton.disabled = files.length === 0;
   }
 
   function addFiles(list) {
@@ -392,6 +415,21 @@ function renderNew() {
 
   importInput.addEventListener('change', () => { importLot(importInput.files); importInput.value = ''; });
 
+  async function exportLot() {
+    notice.replaceChildren();
+    errorSlot.replaceChildren();
+    exportButton.disabled = true;
+    try {
+      const saved = await saveLotPackage(lotPackage(collectLot(form, fields), files.map((f) => f.file)));
+      notice.replaceChildren(h('p', { class: 'notice' }, saved));
+    } catch (err) {
+      // Closing the folder picker is not an error
+      if (err.name !== 'AbortError') notice.replaceChildren(errorBox(err.message));
+    } finally {
+      exportButton.disabled = files.length === 0;
+    }
+  }
+
   const dropzone = h('div', {
     class: 'dropzone', tabindex: 0, role: 'button',
     onclick: () => input.click(),
@@ -431,7 +469,6 @@ function renderNew() {
     h('h2', { class: 'panel-title' }, 'Photos'), dropzone, input, thumbs),
   h('section', { class: 'panel' },
     h('h2', { class: 'panel-title' }, 'Vehicle and lot details'),
-    h('p', { class: 'muted' }, 'Copy what you know from the lot page. Everything is optional.'),
     h('div', { class: 'form-grid' }, fields.map(fieldControl))),
   h('div', { class: 'form-actions' }, submit, counter),
   errorSlot);
@@ -440,7 +477,10 @@ function renderNew() {
   fitPowertrain(form);
   refreshPhotos();
   view.replaceChildren(
-    h('div', { class: 'page-head' }, h('h1', {}, 'New assessment'), importButton, importInput),
+    h('div', { class: 'page-head' },
+      h('h1', {}, 'New assessment'),
+      h('div', { class: 'page-actions' }, importButton, exportButton),
+      importInput),
     notice,
     form);
 }
@@ -494,6 +534,105 @@ async function readLotPackage(list) {
     photos.push(...images.sort((a, b) => a.name.localeCompare(b.name)));
   }
   return { lot: doc.lot ?? {}, photos, missing };
+}
+
+// Characters Windows, macOS or Linux refuse in a file name
+const UNSAFE_NAME = /[<>:"/\\|?*\u0000-\u001f]/g;
+
+function safeFileName(name, fallback) {
+  const clean = baseName(name).replace(UNSAFE_NAME, '_').replace(/[. ]+$/, '').trim();
+  return clean || fallback;
+}
+
+// photo.jpg, photo-2.jpg, ...; compared without case, as Windows and macOS do
+function uniqueName(name, taken) {
+  const dot = name.lastIndexOf('.');
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  let candidate = name;
+  for (let n = 2; taken.has(candidate.toLowerCase()); n += 1) candidate = `${stem}-${n}${ext}`;
+  taken.add(candidate.toLowerCase());
+  return candidate;
+}
+
+// 2021-mercedes-benz-a-class-a-200, from what the lot names
+function lotFolderName(lot) {
+  const slug = [lot.year, lot.make, lot.model, lot.trim]
+    .filter(Boolean)
+    .join(' ')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'lot';
+}
+
+// The folder Import lot folder… reads: lot.json and the photos in their order
+function lotPackage(lot, photos) {
+  const taken = new Set(['lot.json']);
+  const entries = photos.map((file, index) => ({
+    name: uniqueName(safeFileName(file.name, `photo-${index + 1}.jpg`), taken),
+    file,
+  }));
+  const doc = {
+    format: LOT_FORMAT,
+    version: LOT_FORMAT_VERSION,
+    lot,
+    photos: entries.map((entry) => ({ file: entry.name })),
+  };
+  return {
+    folder: lotFolderName(lot),
+    manifest: new Blob([`${JSON.stringify(doc, null, 2)}\n`], { type: 'application/json' }),
+    photos: entries,
+  };
+}
+
+// Writes the folder where the File System Access API is offered (Chromium),
+// else downloads it as a .zip; resolves to what to tell the user
+async function saveLotPackage(pkg) {
+  const count = `lot.json and ${pkg.photos.length} photo${pkg.photos.length === 1 ? '' : 's'}`;
+  if ('showDirectoryPicker' in window) {
+    const parent = await window.showDirectoryPicker({ id: 'vrce-lots', mode: 'readwrite' });
+    const name = await freeFolderName(parent, pkg.folder);
+    const folder = await parent.getDirectoryHandle(name, { create: true });
+    await writeFile(folder, 'lot.json', pkg.manifest);
+    for (const photo of pkg.photos) await writeFile(folder, photo.name, photo.file);
+    return `Saved ${count} to ${parent.name}/${name}.`;
+  }
+  const archive = await zip([
+    { path: `${pkg.folder}/lot.json`, blob: pkg.manifest },
+    ...pkg.photos.map((photo) => ({ path: `${pkg.folder}/${photo.name}`, blob: photo.file })),
+  ]);
+  download(archive, `${pkg.folder}.zip`);
+  return `Downloaded ${pkg.folder}.zip with ${count}; unzip it to get the folder.`;
+}
+
+// name, name-2, ...: never writes into a folder that is already there
+async function freeFolderName(parent, name) {
+  for (let n = 1; ; n += 1) {
+    const candidate = n === 1 ? name : `${name}-${n}`;
+    try {
+      await parent.getDirectoryHandle(candidate);
+    } catch (err) {
+      if (err.name === 'NotFoundError') return candidate;
+      // TypeMismatchError: a file has the name, so the next one is tried
+      if (err.name !== 'TypeMismatchError') throw err;
+    }
+  }
+}
+
+async function writeFile(folder, name, blob) {
+  const handle = await folder.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(blob);
+  await writable.close();
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  h('a', { href: url, download: name }).click();
+  // The download has started by the next task; the URL is no longer needed
+  setTimeout(() => URL.revokeObjectURL(url));
 }
 
 // Resets the form and fills it from a lot object; returns a list of problems
@@ -731,7 +870,7 @@ function drawViewer(state) {
 
   let side;
   if (!analysis) {
-    side = h('p', { class: 'muted' }, data.status === 'failed' ? 'Not analysed.' : 'Analysing…');
+    side = h('p', { class: 'muted' }, data.status === 'failed' ? 'Not analyzed.' : 'Analyzing…');
   } else if (analysis.detections.length === 0) {
     side = h('p', { class: 'muted' }, 'No parts found in this photo.');
   } else {
@@ -888,8 +1027,12 @@ function adviceCard(data, busy) {
 
   const verdict = VERDICTS[result.verdict];
   const summary = result.summary ?? (result.outline ? render(result.outline) : '');
-  const given = result.rules || [];
-  const rules = Object.fromEntries(given.map((rule) => [rule.id, rule]));
+  const all = result.rules || [];
+  const rules = Object.fromEntries(all.map((rule) => [rule.id, rule]));
+  // General rules apply to every car of the country; the others were given to the model
+  const general = all.filter((rule) => rule.general);
+  const given = all.filter((rule) => !rule.general);
+  const country = data.lot.destination_country;
 
   return h('section', { class: 'panel' },
     h('h2', { class: 'panel-title' }, 'Recommendation'),
@@ -904,7 +1047,10 @@ function adviceCard(data, busy) {
     adviceList('Check before bidding', result.checklist_before_bidding),
     given.length ? h('details', { class: 'advice-rules' },
       h('summary', {}, `Rules given (${given.length})`),
-      h('ul', { class: 'advice-list' }, given.map((rule) => h('li', {}, rule.text, ' ', ruleLink(rule, rule.id))))) : null);
+      h('ul', { class: 'advice-list' }, given.map((rule) => h('li', {}, rule.text, ' ', ruleLink(rule, rule.id))))) : null,
+    general.length ? h('details', { class: 'advice-rules' },
+      h('summary', {}, country ? `Importing to ${countryName(country)}` : 'Importing'),
+      h('ul', { class: 'advice-list' }, general.map((rule) => h('li', {}, rule.text, ' ', ruleLink(rule, rule.id))))) : null);
 }
 
 function ruleLink(rule, id) {
@@ -942,7 +1088,7 @@ function costLine(line) {
     h('td', {},
       h('div', {}, name,
         line.assumed ? h('span', { class: 'cost-flag', title: 'Implied by the lot details' }, 'assumed') : null,
-        line.uncertain ? h('span', { class: 'cost-flag', title: 'Low-confidence damage, or a part that may be the same as another line or one more of its kind: counts towards the high total only' }, 'unsure') : null),
+        line.uncertain ? h('span', { class: 'cost-flag', title: 'Low-confidence damage, or a part that may be the same as another line or one more of its kind: counts toward the high total only' }, 'unsure') : null),
       h('div', { class: 'cost-detail' }, render(line.reason)),
       detail ? h('div', { class: 'cost-detail' }, detail) : null,
       where ? h('div', { class: 'cost-detail' }, where) : null,
@@ -1006,7 +1152,7 @@ function drawFacts(lot) {
     ['Title', labelOf(reference.title_types, lot.title_type)],
     ['Primary damage', labelOf(reference.damage_zones, lot.primary_damage)],
     ['Secondary damage', lot.secondary_damage && labelOf(reference.damage_zones, lot.secondary_damage)],
-    ['Run and drive', yesNo(lot.run_and_drive)],
+    ['Runs', labelOf(reference.run_conditions, lot.run_condition)],
     ['Keys', yesNo(lot.keys_present)],
     ['Airbags deployed', yesNo(lot.airbags_deployed)],
     ['Est. retail value', money(lot.est_retail_value)],

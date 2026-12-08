@@ -10,11 +10,11 @@ through the damage rules, and the most severe action on the part wins
 - refinish: on painted panels, after any of the above, the hours of paint work
   and the paint materials for them.
 
-Prices, labour times and rates come from the most specific vehicle scope that
+Prices, labor times and rates come from the most specific vehicle scope that
 matches the car. A repair is replaced by a replacement when that costs less.
 
 Lot details add allowances for damage the photos cannot show (deployed
-airbags, a frame). Uncertain lines count towards the high total only: damage
+airbags, a frame). Uncertain lines count toward the high total only: damage
 detected only with low confidence, a part that may be the same as another
 line, and what low-confidence damage would add to a part's firm repair. All
 amounts are US dollars.
@@ -46,7 +46,7 @@ from src.settings import CostSettings
 
 # Part kinds that show damage in a lot's damage zone
 ZONE_KINDS = {
-    DamageZone.FRONT_END: {"hood", "grille", "headlight", "windscreen", "fender"},
+    DamageZone.FRONT_END: {"hood", "grille", "headlight", "windshield", "fender"},
     DamageZone.REAR_END: {"trunk", "rear_light", "rear_glass", "quarter_panel"},
     DamageZone.SIDE: {
         "door",
@@ -83,7 +83,7 @@ class Line:
     labour_hours: Pair = (ZERO, ZERO)
     labour: Pair = (ZERO, ZERO)
     paint: Pair = (ZERO, ZERO)
-    # An amount not split into parts, labour and paint: an allowance, or what
+    # An amount not split into parts, labor and paint: an allowance, or what
     # low-confidence damage would add to a part's firm repair
     lump: Pair = (ZERO, ZERO)
     assumed: bool = False
@@ -92,11 +92,11 @@ class Line:
     reason: dict[str, Any] | None = None
     notes: list[dict[str, Any]] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
-    # The most specific scope among the catalogue rows that priced the line
+    # The most specific scope among the catalog rows that priced the line
     scope: Scope | None = None
     variants: list[str] = field(default_factory=list)
     lead_time_days: int | None = None
-    # Every amount the action needs was in the catalogue
+    # Every amount the action needs was in the catalog
     complete: bool = True
     rule_id: int | None = None
     allowance_id: int | None = None
@@ -270,7 +270,7 @@ def _part_price(line: Line, kind: str, vehicle: Vehicle, catalogue: Catalogue) -
 
 
 def price_action(action: str, kind: str, vehicle: Vehicle, catalogue: Catalogue) -> Line:
-    """The parts, labour and paint of one action on one kind of part."""
+    """The parts, labor and paint of one action on one kind of part."""
     line = Line(part=None, part_kind=kind, action=action)
     if action == "replace":
         _part_price(line, kind, vehicle, catalogue)
@@ -516,13 +516,13 @@ def estimate(
         ``damage`` types with confidence, ``part_share``, ``ambiguous``,
         ``alike``; see :func:`settle_alike`).
     lot : LotInput
-        The lot details: make, model, year and trim pick the catalogue rows;
+        The lot details: make, model, year and trim pick the catalog rows;
         damage zones, airbags and the like pick allowances.
     catalogue : Catalogue
         Prices valid on the day of the estimate.
     settings : CostSettings, optional
         The default segment, and the confidence below which damage counts
-        towards the high total only (see :func:`price_entry`); the
+        toward the high total only (see :func:`price_entry`); the
         ``cost`` block's defaults when omitted.
 
     Returns

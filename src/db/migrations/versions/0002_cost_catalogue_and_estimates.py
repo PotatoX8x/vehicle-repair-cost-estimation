@@ -1,4 +1,4 @@
-"""Cost catalogue and estimates
+"""Cost catalog and estimates
 
 Revision ID: 0002
 Revises: 0001

@@ -1,4 +1,4 @@
-"""Vehicle scopes for prices, labour and allowances
+"""Vehicle scopes for prices, labor and allowances
 
 Every segment becomes a scope of that segment, and the rows that named a
 segment refer to its scope.

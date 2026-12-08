@@ -1,4 +1,4 @@
-"""Pricing damaged parts and lot details against a hand-built catalogue."""
+"""Pricing damaged parts and lot details against a hand-built catalog."""
 
 from decimal import Decimal
 
@@ -115,10 +115,10 @@ def test_missing_prices_are_noted_not_guessed(catalogue):
 
 
 def test_a_damage_without_a_rule_is_noted(catalogue):
-    line = price_part(damaged("door", ("flat_tyre", 0.9)), catalogue, MID_CAR, 0.5)
+    line = price_part(damaged("door", ("flat_tire", 0.9)), catalogue, MID_CAR, 0.5)
 
     assert line.action == "none"
-    assert line.notes == [message(Code.NO_RULE, damage="flat_tyre", kind="door")]
+    assert line.notes == [message(Code.NO_RULE, damage="flat_tire", kind="door")]
 
 
 @pytest.mark.parametrize(

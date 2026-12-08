@@ -22,7 +22,7 @@ class LoadedPhoto:
     image: Any  # np.ndarray, BGR
     # Analysis size divided by stored size; 1.0 when the photo was not shrunk
     scale: float
-    # src.vision.frame.Frame the parts stage analysed, reused by the damage stage
+    # src.vision.frame.Frame the parts stage analyzed, reused by the damage stage
     frame: Any = None
 
 

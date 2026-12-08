@@ -50,7 +50,7 @@ class SubjectVehicle(Result):
     confidence: float
     box: Box
     polygon: list[Point]
-    # The region analysed, the vehicle with a margin
+    # The region analyzed, the vehicle with a margin
     crop: Box
     # Other vehicles in the photo, ignored
     others: int
@@ -62,7 +62,7 @@ class Orientation(Result):
     confidence: float
     sides: list[Side]
     ends: list[End]
-    # From the car's centre towards its nose, for drawing
+    # From the car's center toward its nose, for drawing
     arrow: list[Point]
 
 
@@ -86,7 +86,7 @@ class PartDetection(Result):
 
 class PhotoParts(Result):
     photo_id: str
-    # None when the whole photo was analysed
+    # None when the whole photo was analyzed
     vehicle: SubjectVehicle | None
     detections: list[PartDetection]
     orientation: Orientation | None
@@ -224,6 +224,8 @@ class RuleFact(Result):
     source: str | None
     source_url: str | None
     verified_on: str
+    # Applies to every lot of its country, as general information
+    general: bool = False
 
 
 class ModelCall(Result):

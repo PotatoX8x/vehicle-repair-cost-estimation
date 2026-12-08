@@ -90,7 +90,7 @@ class VehicleStage:
 class PartsStage:
     """Segment parts on every photo and name them.
 
-    With a vehicle finder, only the subject vehicle of each photo is analysed;
+    With a vehicle finder, only the subject vehicle of each photo is analyzed;
     without one, the whole photo is.
     """
 
@@ -127,7 +127,7 @@ class PartsStage:
 class DamageStage:
     """Damage segmentation on every photo, each damage placed on a part.
 
-    It looks at the frames the parts stage analysed, in the same run, so the
+    It looks at the frames the parts stage analyzed, in the same run, so the
     damage and part outlines overlap where they should. Without a damage model
     (no ``vision.damage`` in the settings) the stage is skipped.
     """
@@ -148,7 +148,7 @@ class DamageStage:
             loaded = ctx.images[photo.id]
             seen = parts.get(str(photo.id))
             if loaded.frame is None or seen is None:
-                raise RuntimeError(f"the parts stage did not analyse photo {photo.id}")
+                raise RuntimeError(f"the parts stage did not analyze photo {photo.id}")
             analysis = self._analyzer.analyze(
                 loaded.frame, seen["detections"], seen["orientation"]
             )
@@ -159,7 +159,7 @@ class DamageStage:
 
 
 class CostStage:
-    """Repair cost range from the damaged parts and the cost catalogue.
+    """Repair cost range from the damaged parts and the cost catalog.
 
     The estimate is stored only as rows (``cost_estimates``, ``cost_lines``),
     with the NBU dollar rate to show it in hryvnias; the output passed on to
@@ -168,7 +168,7 @@ class CostStage:
     Parameters
     ----------
     sessions : sessionmaker
-        Database sessions; the catalogue and the estimate live in the database.
+        Database sessions; the catalog and the estimate live in the database.
     settings : CostSettings
         The ``cost`` block of ``settings.yaml``.
     fetch_rate : callable

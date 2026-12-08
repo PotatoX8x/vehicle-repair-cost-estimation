@@ -68,7 +68,7 @@ def test_the_shipped_rules_cover_every_title_type_for_ukraine(sessions):
         assert topics.count("title") == 1, title
 
 
-def test_the_template_quotes_title_and_registration_rules_and_keeps_every_rule(sessions):
+def test_the_template_quotes_the_lots_own_title_rules_and_keeps_every_rule(sessions):
     rules = rule_base(
         sessions,
         rule("UA-JUNK", "title_type", "junk"),
@@ -78,5 +78,28 @@ def test_the_template_quotes_title_and_registration_rules_and_keeps_every_rule(s
 
     result = Advisor(None, rules).advise(LotInput(title_type="junk", destination_country="UA"), {})
 
-    assert [n["rule_id"] for n in result["registration_notes"]] == ["UA-EXPERT", "UA-JUNK"]
-    assert codes(result["rules"]) == ["UA-DUTY", "UA-EXPERT", "UA-JUNK"]
+    assert [n["rule_id"] for n in result["registration_notes"]] == ["UA-JUNK"]
+    assert {r["id"]: r["general"] for r in result["rules"]} == {
+        "UA-DUTY": True, "UA-EXPERT": True, "UA-JUNK": False
+    }
+
+
+def test_the_model_is_given_only_the_rules_particular_to_the_lot(sessions):
+    import json
+
+    from src.llm import LLMClient, Price
+    from tests.test_advice import FakeProvider, answer
+
+    rules = rule_base(
+        sessions,
+        rule("UA-JUNK", "title_type", "junk"),
+        rule("UA-EXPERT", topic="registration"),
+    )
+    provider = FakeProvider(answer(summary="Fine.", reasons=[]))
+    advisor = Advisor(LLMClient(provider, Price(2.0, 10.0)), rules)
+
+    advisor.advise(LotInput(title_type="junk", destination_country="UA"), {})
+
+    facts = json.loads(provider.requests[0].prompt.split("Facts:\n", 1)[1])
+    assert [r["id"] for r in facts["rules"]] == ["UA-JUNK"]
+    assert "general" not in facts["rules"][0]

@@ -49,7 +49,7 @@ def test_a_plug_in_hybrid_takes_both_an_engine_volume_and_a_battery():
     assert (lot.engine_volume, lot.battery_kwh) == (2.5, 18.1)
 
 
-@pytest.mark.parametrize("fuel", ["petrol", "diesel", "hybrid", "unknown"])
+@pytest.mark.parametrize("fuel", ["gas", "diesel", "hybrid", "unknown"])
 def test_a_battery_capacity_without_a_plug_is_refused(fuel):
     with pytest.raises(ValidationError, match="Battery capacity"):
         LotInput(fuel_type=fuel, battery_kwh=1.5)

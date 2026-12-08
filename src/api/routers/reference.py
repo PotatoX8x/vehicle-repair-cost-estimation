@@ -17,6 +17,7 @@ from src.domain.lot import (
     FuelType,
     OdometerStatus,
     OdometerUnit,
+    RunCondition,
     TitleType,
     choices,
 )
@@ -48,6 +49,7 @@ def reference(
         "title_types": choices(TitleType),
         "damage_zones": choices(DamageZone),
         "odometer_statuses": choices(OdometerStatus),
+        "run_conditions": choices(RunCondition),
         "odometer_units": choices(OdometerUnit),
         "auctions": choices(Auction),
         "fuel_types": choices(FuelType),

@@ -116,7 +116,7 @@ def _side_by_position(centre, silhouette, nose, left, near_end, on_end_face, tun
 
     The reference is the middle of the face the part is on: for a lamp, the band
     of the silhouette nearest the camera-facing end, not the whole car, whose
-    visible flank pulls its centre sideways. In a steep view the band takes in
+    visible flank pulls its center sideways. In a steep view the band takes in
     part of the flank as well, so :func:`place_parts` first settles lamps
     among themselves, leaving the band to decide only what that cannot.
     """
@@ -138,8 +138,8 @@ def _side_by_position(centre, silhouette, nose, left, near_end, on_end_face, tun
 
 def _end_by_position(centre, silhouette, nose, trim):
     """Front or rear from where the part lies along the car: against the midpoint
-    between nose and tail, which the near end face does not drag towards itself
-    the way it drags the silhouette's centre."""
+    between nose and tail, which the near end face does not drag toward itself
+    the way it drags the silhouette's center."""
     along = _unit(nose)
     if along is None:
         return None
@@ -168,8 +168,8 @@ def place(
 
     Parameters
     ----------
-    centre : sequence of float
-        The part's centre, in the silhouette's image pixels.
+    center : sequence of float
+        The part's center, in the silhouette's image pixels.
     silhouette : Silhouette or None
         The subject vehicle's mask.
     orientation : Orientation
@@ -246,9 +246,9 @@ def place_parts(
     Perspective enlarges the near end of the car, so one part's position along
     a flank is a weak clue. In order:
 
-    1. Two parts of one kind on one flank (two wheels): the one towards the
+    1. Two parts of one kind on one flank (two wheels): the one toward the
        nose is the front one.
-    2. A lone part: compared with the midpoint between the parts labelled
+    2. A lone part: compared with the midpoint between the parts labeled
        front and rear.
     3. Otherwise compared with the silhouette's midpoint.
 
@@ -393,7 +393,7 @@ def object_image(frame: Frame) -> np.ndarray:
 
 
 def car_centre(frame: Frame) -> tuple[float, float]:
-    """Centre of the subject's mask in frame pixels, or of the frame without one.
+    """Center of the subject's mask in frame pixels, or of the frame without one.
 
     Only the anchor of the drawn orientation arrow; parts are placed against the
     :class:`Silhouette`.

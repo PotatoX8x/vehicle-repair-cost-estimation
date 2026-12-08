@@ -40,7 +40,7 @@ export const KINDS = {
   window: 'window',
   license_plate: 'license plate',
   hood: 'hood',
-  windscreen: 'windscreen',
+  windshield: 'windshield',
   grille: 'grille',
   rear_glass: 'rear glass',
   trunk: 'trunk',
@@ -106,8 +106,8 @@ const MESSAGES = {
   maybe_same_part: () => 'May be the same part as another line, or one more of its kind; the photos cannot tell',
   no_rule: (p) => `No rule for ${damage(p.damage)} on ${kind(p.kind)}`,
 
-  catalogue_empty: () => 'The cost catalogue is empty; load it with python -m src.cost seed',
-  make_not_in_catalogue: (p) => `${p.make} is not in the catalogue; priced as ${p.segment}`,
+  catalogue_empty: () => 'The cost catalog is empty; load it with python -m src.cost seed',
+  make_not_in_catalogue: (p) => `${p.make} is not in the catalog; priced as ${p.segment}`,
   zone_not_seen: (p) => `The lot lists ${zone(p.zone)} damage, but no damage was found there in the photos; the estimate may be missing it`,
 
   template_summary: summary,

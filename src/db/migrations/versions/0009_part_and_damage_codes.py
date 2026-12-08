@@ -1,6 +1,6 @@
 """Part kinds and damage types as codes (rear_light, broken_lamp) instead of display labels
 
-Renames them in the catalogue, in stored cost lines and in the stage results
+Renames them in the catalog, in stored cost lines and in the stage results
 of stored assessments, so old assessments read like new ones.
 
 Revision ID: 0009

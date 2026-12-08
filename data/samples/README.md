@@ -5,6 +5,14 @@ lists. In the UI, **New assessment → Import lot folder…** and pick the folde
 (or drop `lot.json` together with the photos on the photo area). The form and
 the photo list are filled; check them and press **Run assessment**.
 
+To make a new sample, add the photos and fill in the form, then press
+**Export lot folder…**. In Chrome and Edge you pick a folder, and a new
+subfolder named after the car (`2014-chevrolet-sonic-lt-sedan`) gets
+`lot.json` and the photos. An existing folder is never overwritten; the name
+gets `-2`, `-3` and so on. Other browsers download the same folder as a `.zip`.
+The export holds the `lot` and the `photos`; add `expected`, `source` and
+`notes` by hand.
+
 `tests/test_samples.py` checks every sample against the API's own validation, so
 a sample that the API would reject fails CI.
 

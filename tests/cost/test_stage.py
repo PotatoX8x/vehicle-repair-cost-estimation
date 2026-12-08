@@ -1,4 +1,4 @@
-"""The cost stage: estimate from the seeded catalogue, stored as rows and returned."""
+"""The cost stage: estimate from the seeded catalog, stored as rows and returned."""
 
 import uuid
 from decimal import Decimal
@@ -80,7 +80,7 @@ def test_running_again_replaces_the_estimate(sessions):
 
 
 def test_without_damaged_parts_only_allowances_are_priced(sessions):
-    ctx = context(sessions, LotInput(run_and_drive=False))
+    ctx = context(sessions, LotInput(run_condition="does_not_start"))
     ctx.results = {"damage": {"photos": [], "damaged_parts": []}}
 
     out = stage(sessions).run(ctx)

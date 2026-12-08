@@ -1,7 +1,7 @@
-"""Dated labour times, scoped paint materials, and tighter checks
+"""Dated labor times, scoped paint materials, and tighter checks
 
-Existing labour times are dated from the earliest labour rate, the day the
-catalogue was first priced.
+Existing labor times are dated from the earliest labor rate, the day the
+catalog was first priced.
 
 Revision ID: 0004
 Revises: 0003
@@ -89,7 +89,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Undated labour times keep the latest row of each; scoped paint materials are deleted."""
+    """Undated labor times keep the latest row of each; scoped paint materials are deleted."""
     op.drop_index(op.f("ix_cost_lines_allowance_id"), table_name="cost_lines")
     op.drop_index(op.f("ix_cost_lines_rule_id"), table_name="cost_lines")
     op.drop_constraint(op.f("cost_estimates_segment_basis_check"), "cost_estimates", type_="check")

@@ -11,7 +11,7 @@
     "odometer_status": "actual",
     "title_type": "salvage",
     "primary_damage": "side",
-    "run_and_drive": true,
+    "run_condition": "run_and_drive",
     "keys_present": true,
     "airbags_deployed": true,
     "est_retail_value": 9500,
@@ -61,7 +61,7 @@
       "left side",
       "rear end"
     ],
-    "undamaged_parts": ["front bumper", "hood", "windscreen", "front right headlight", "right mirror", "front right fender", "front right wheel", "rear right wheel"]
+    "undamaged_parts": ["front bumper", "hood", "windshield", "front right headlight", "right mirror", "front right fender", "front right wheel", "rear right wheel"]
   },
   "source": {
     "author": "Jeangagnon",

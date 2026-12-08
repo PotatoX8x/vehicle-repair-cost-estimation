@@ -55,7 +55,7 @@ def test_the_most_prominent_vehicle_is_framed():
         FakeSegmenter(
             [
                 det("car", (0, 0, 150, 150)),  # corner
-                det("car", (400, 400, 600, 600)),  # centre
+                det("car", (400, 400, 600, 600)),  # center
                 det("person", (450, 450, 550, 550)),
             ]
         ),

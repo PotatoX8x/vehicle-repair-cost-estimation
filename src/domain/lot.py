@@ -49,6 +49,17 @@ class DamageZone(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RunCondition(StrEnum):
+    """What the auction found when the car arrived at its yard."""
+
+    # Started, went into gear and moved (Copart Run and Drive, IAAI Run & Drive)
+    RUN_AND_DRIVE = "run_and_drive"
+    # Started, but was not driven (Copart Engine Start Program, IAAI Starts)
+    ENGINE_STARTS = "engine_starts"
+    DOES_NOT_START = "does_not_start"
+    UNKNOWN = "unknown"
+
+
 class OdometerStatus(StrEnum):
     ACTUAL = "actual"
     NOT_ACTUAL = "not_actual"
@@ -62,7 +73,7 @@ class OdometerUnit(StrEnum):
 
 
 class FuelType(StrEnum):
-    PETROL = "petrol"
+    GAS = "gas"
     DIESEL = "diesel"
     HYBRID = "hybrid"
     PLUG_IN_HYBRID = "plug_in_hybrid"
@@ -149,7 +160,7 @@ class LotInput(BaseModel):
     trim: str | None = Field(default=None, max_length=60)
     fuel_type: FuelType = FuelType.UNKNOWN
     engine_volume: float | None = Field(
-        default=None, ge=0.5, le=10, description="Litres; not for an electric car."
+        default=None, ge=0.5, le=10, description="Liters; not for an electric car."
     )
     battery_kwh: float | None = Field(
         default=None,
@@ -164,7 +175,7 @@ class LotInput(BaseModel):
     title_type: TitleType = TitleType.UNKNOWN
     primary_damage: DamageZone = DamageZone.UNKNOWN
     secondary_damage: DamageZone | None = None
-    run_and_drive: bool | None = None
+    run_condition: RunCondition = RunCondition.UNKNOWN
     keys_present: bool | None = None
     airbags_deployed: bool | None = None
     est_retail_value: float | None = Field(default=None, ge=0, le=10_000_000)
@@ -225,7 +236,7 @@ class LotInput(BaseModel):
 
 
 def lot_values(lot: LotInput, condition: str) -> set[str]:
-    """The values of a lot field as catalogue conditions name them; ``damage`` is the
+    """The values of a lot field as catalog conditions name them; ``damage`` is the
     primary and the secondary damage."""
     if condition == "damage":
         return {z.value for z in (lot.primary_damage, lot.secondary_damage) if z is not None}

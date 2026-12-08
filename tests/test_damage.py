@@ -256,7 +256,7 @@ def test_the_stage_refuses_a_photo_the_parts_stage_did_not_frame():
     ctx = context_with([])
     next(iter(ctx.images.values())).frame = None
 
-    with pytest.raises(RuntimeError, match="did not analyse"):
+    with pytest.raises(RuntimeError, match="did not analyze"):
         DamageStage(DamageAnalyzer(FakeSegmenter([]))).run(ctx)
 
 

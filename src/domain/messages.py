@@ -3,7 +3,7 @@
 The backend stores and serves :class:`Message` values; the UI owns the
 wording (``web/assets/js/messages.js``), so the service can be shown in
 another language without changing what is stored. Parameters are codes
-(part kinds, damage types, actions), numbers, or names from the catalogue.
+(part kinds, damage types, actions), numbers, or names from the catalog.
 """
 
 from enum import StrEnum
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class Code(StrEnum):
-    # Verbatim text: catalogue descriptions, and estimates stored before codes
+    # Verbatim text: catalog descriptions, and estimates stored before codes
     TEXT = "text"
 
     # Why a cost line is priced as it is

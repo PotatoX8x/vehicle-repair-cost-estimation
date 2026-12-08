@@ -1,4 +1,4 @@
-"""Vehicle scopes: which catalogue rows price a given car, and what follows from them."""
+"""Vehicle scopes: which catalog rows price a given car, and what follows from them."""
 
 from decimal import Decimal
 

@@ -1,4 +1,4 @@
-"""A catalogue built by hand for the engine, and an in-memory database for the rest."""
+"""A catalog built by hand for the engine, and an in-memory database for the rest."""
 
 from datetime import date
 from decimal import Decimal

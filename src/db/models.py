@@ -2,7 +2,7 @@
 
 Stage outputs live in the assessment's ``results`` JSON, except the cost
 estimate, which is kept only as rows (``cost_estimates``, ``cost_lines``) so
-estimates can be queried across assessments. The cost catalogue is in
+estimates can be queried across assessments. The cost catalog is in
 :mod:`src.db.catalogue`.
 
 The schema is created and changed by Alembic migrations (``src/db/migrations``).
@@ -143,7 +143,7 @@ class Photo(Base):
 class CostEstimate(Base):
     """The repair cost of one assessment, in US dollars.
 
-    Amounts are copied from the catalogue when the estimate is made, so
+    Amounts are copied from the catalog when the estimate is made, so
     changing a price later never changes an existing estimate.
     """
 
@@ -171,7 +171,7 @@ class CostEstimate(Base):
     # NBU rate the UAH amounts are shown at
     uah_per_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     rate_date: Mapped[date | None] = mapped_column(Date)
-    # Day whose catalogue prices were used
+    # Day whose catalog prices were used
     priced_on: Mapped[date] = mapped_column(Date)
     # Messages (src/domain/messages.py)
     warnings: Mapped[list] = mapped_column(JSONType, default=list)
@@ -202,7 +202,7 @@ class CostLine(Base):
     # "rear left door"; None for an allowance or damage on no detected part
     part: Mapped[str | None] = mapped_column(String(64))
     # A code of part_kinds, without a foreign key: an estimate is a record of what
-    # was priced and outlives a kind the catalogue drops
+    # was priced and outlives a kind the catalog drops
     part_kind: Mapped[str | None] = mapped_column(String(32))
     # Damage types that led to the action
     damage: Mapped[list] = mapped_column(JSONType, default=list)
@@ -216,18 +216,18 @@ class CostLine(Base):
     labour_high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
     paint_low_usd: Mapped[Decimal] = mapped_column(Money, default=0)
     paint_high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
-    # Parts, labour and paint added up, or a single amount for an allowance and
+    # Parts, labor and paint added up, or a single amount for an allowance and
     # for what low-confidence damage would add to a part's repair
     low_usd: Mapped[Decimal] = mapped_column(Money, default=0)
     high_usd: Mapped[Decimal] = mapped_column(Money, default=0)
     # Not seen in the photos: an allowance from the lot details
     assumed: Mapped[bool] = mapped_column(Boolean, default=False)
     # Low-confidence damage, or a part that may be the same as another line:
-    # counts towards the high total only
+    # counts toward the high total only
     uncertain: Mapped[bool] = mapped_column(Boolean, default=False)
     # Why the line is priced so, a message (src/domain/messages.py)
     reason: Mapped[dict] = mapped_column(JSONType)
-    # Messages on what could not be priced, e.g. a missing labour time
+    # Messages on what could not be priced, e.g. a missing labor time
     notes: Mapped[list] = mapped_column(JSONType, default=list)
     # Codes of the price sources behind the amounts
     sources: Mapped[list] = mapped_column(JSONType, default=list)

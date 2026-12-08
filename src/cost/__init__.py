@@ -1,4 +1,4 @@
-"""Repair cost: the catalogue in the database, the estimate, and the CSV seed.
+"""Repair cost: the catalog in the database, the estimate, and the CSV seed.
 
 The estimate (:mod:`src.cost.engine`) is a pure function of the damaged parts,
 the lot details and a :class:`~src.cost.snapshot.Catalogue` loaded from the

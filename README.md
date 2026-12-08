@@ -9,7 +9,7 @@ and gives a recommendation on whether to bid, written by a language model.
 
 ```
 browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments, stage results,
-             │       │                         cost estimates, cost catalogue
+             │       │                         cost estimates, cost catalog
              │       └──────► SeaweedFS (S3)  photo files
              └─► Redis (Celery) ──► worker ──► vision models, repair cost
                                      │
@@ -41,7 +41,7 @@ browser ──► API (FastAPI) ──► PostgreSQL      accounts, assessments,
 | vehicle | Vehicle identity from the lot details | `src/pipeline/stages.py` |
 | parts | Picks the subject vehicle, segments its parts, estimates which way it faces and names the parts | `src/vision/vehicle.py`, `parts.py`, `orientation.py` |
 | damage | Segments damage and puts each damage on a part; merges all photos into one entry per part | `src/vision/damage.py` |
-| cost | Prices the damaged parts against the cost catalogue | `src/cost/engine.py` |
+| cost | Prices the damaged parts against the cost catalog | `src/cost/engine.py` |
 | advice | Recommendation from the results and the registration rules | `src/advice/advisor.py` |
 
 The runner (`src/pipeline/runner.py`) checks each stage's output against its
@@ -72,7 +72,7 @@ docker compose up --build
 ```
 
 The `migrate` service runs first: it brings the schema up to date and loads
-the cost catalogue.
+the cost catalog.
 
 | URL | What |
 | --- | --- |
@@ -104,9 +104,9 @@ celery -A src.worker.advice_app worker -Q advice --loglevel=info --pool=solo
 A change to the tables in `src/db` needs a migration:
 `alembic -c pyproject.toml revision --autogenerate -m "What changed"`.
 
-## Cost catalogue
+## Cost catalog
 
-The catalogue lives in PostgreSQL. It is loaded from one CSV file per table in
+The catalog lives in PostgreSQL. It is loaded from one CSV file per table in
 `costs/seed/`; rows refer to each other by code. Prices apply to vehicle scopes
 (a segment, a make, a model, years or a trim), and the most specific matching
 scope wins. The prices in `costs/seed/` are placeholders.

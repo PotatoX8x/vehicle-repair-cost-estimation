@@ -1,11 +1,11 @@
-"""The cost catalogue: prices, labour, repair rules and allowances, in US
+"""The cost catalog: prices, labor, repair rules and allowances, in US
 dollars, and the rules the recommendation relies on.
 
 Rows are loaded from CSV (:mod:`src.cost.seed`). Every amount cites a
 ``price_sources`` row. Rows that change over time carry ``valid_from``: an
 update adds a row, and an estimate uses the latest row valid on its day.
 
-Prices, labour and allowances apply to a ``vehicle_scopes`` row, or to any
+Prices, labor and allowances apply to a ``vehicle_scopes`` row, or to any
 vehicle when the scope is empty; for a given vehicle the most specific
 matching scope wins (see :class:`VehicleScope`).
 """
@@ -32,7 +32,7 @@ from src.domain.repair import ACTIONS
 QUALITIES = ("aftermarket", "used", "oem")
 WORK = ("body", "paint")
 # Lot fields an allowance can depend on; "damage" is the primary or secondary damage
-CONDITIONS = ("damage", "airbags_deployed", "run_and_drive", "keys_present", "title_type")
+CONDITIONS = ("damage", "airbags_deployed", "run_condition", "keys_present", "title_type")
 RULE_CONDITIONS = (*CONDITIONS, "odometer_status")
 # title: what a US title means; registration: what registering the car needs;
 # customs: what clearing it costs; warning: a risk a lot flag points to
@@ -80,7 +80,7 @@ class Segment(Base):
 
 
 class VehicleScope(Base):
-    """A group of vehicles that catalogue rows apply to.
+    """A group of vehicles that catalog rows apply to.
 
     Every match field is optional, and empty means any. Case and hyphens are
     ignored, and ``make``, ``model`` and ``trim`` may list alternatives

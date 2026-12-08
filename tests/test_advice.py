@@ -183,6 +183,7 @@ def test_a_registration_note_must_cite_a_rule_that_was_given():
         "id": "UA-SALVAGE",
         "topic": "title",
         "text": "Salvage titles can be registered after repair.",
+        "general": False,
     }
     cited = answer(registration_notes=[{"note": "Registrable.", "rule_id": "UA-SALVAGE"}])
     made_up = answer(registration_notes=[{"note": "Registrable.", "rule_id": "UA-CLEAN"}])
@@ -192,6 +193,28 @@ def test_a_registration_note_must_cite_a_rule_that_was_given():
 
     assert kept["source"] == "llm"
     assert refused["calls"][0]["rejected"] == "it cites rules that were not given (UA-CLEAN)."
+
+
+def test_a_general_rule_is_kept_for_the_user_but_cannot_be_cited():
+    general = {"id": "UA-EXPERT", "topic": "registration", "text": "Expert check.", "general": True}
+    cites = answer(registration_notes=[{"note": "Needs a check.", "rule_id": "UA-EXPERT"}])
+
+    result, provider = advise(cites, cites, rules=[general])
+
+    assert result["source"] == "template"
+    assert result["rules"] == [general]
+    assert "UA-EXPERT" not in provider.requests[0].prompt
+
+
+def test_the_model_reads_whole_dollars_and_percentages():
+    _, provider = advise(answer())
+
+    facts = json.loads(provider.requests[0].prompt.split("Facts:\n", 1)[1].split("\n\nLot", 1)[0])
+    cost, (part,) = facts["repair_cost_usd"], facts["damage_found"]
+    assert (cost["expected_usd"], cost["repair_ratio"]) == (4688, "26%")
+    assert cost["lines"][0]["high_usd"] == 700
+    assert part["damage"] == [{"type": "dent", "share_of_part": "12%", "confidence": "81%"}]
+    assert facts["lot"]["est_retail_value"] == 18000
 
 
 def test_the_description_is_sent_apart_from_the_facts_and_identifiers_are_left_out():

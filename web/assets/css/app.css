@@ -20,7 +20,7 @@
   margin-left: auto;
 }
 
-/* line-height 1 makes each box the text's own height, so labels and separators share one centre line */
+/* line-height 1 makes each box the text's own height, so labels and separators share one center line */
 .topbar-nav a,
 .account-user,
 .account-sign-out {
@@ -185,7 +185,7 @@
 }
 
 /* A button is taller than the title and would pull it off the line */
-.page-head:has(> .button) {
+.page-head:has(> .page-actions) {
   align-items: center;
 }
 
@@ -221,7 +221,10 @@
   background-color: var(--surface-raised);
 }
 
-.page-head .button {
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -338,15 +341,16 @@
   line-height: 1;
 }
 
+/* minmax(0, ...): a column keeps its share however wide its content is */
 .viewer {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 20px;
 }
 
 @media (max-width: 820px) {
   .viewer {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -482,9 +486,9 @@
 
 .filmstrip {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
-  overflow-x: auto;
 }
 
 .filmstrip button {

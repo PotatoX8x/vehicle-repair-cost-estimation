@@ -280,7 +280,7 @@ def test_0010_keeps_stored_text_as_text_messages_and_back(alembic):
                 "INSERT INTO cost_estimates (id, assessment_id, segment, segment_basis, "
                 "low_usd, expected_usd, high_usd, priced_on, warnings, created_at) VALUES "
                 "(:estimate, :id, 'mid', 'default', 0, 0, 0, '2026-12-08', "
-                "'[\"Lada is not in the catalogue\"]', now())"
+                "'[\"Lada is not in the catalog\"]', now())"
             ),
             {"estimate": estimate, "id": assessment_id},
         )
@@ -318,7 +318,7 @@ def test_0010_keeps_stored_text_as_text_messages_and_back(alembic):
 
     assert upgraded == (
         (message("Replace: dent"), [message("No OEM"), message("Price spans a or b")]),
-        [message("Lada is not in the catalogue")],
+        [message("Lada is not in the catalog")],
         message("No language model is set up."),
     )
     assert restored == before
@@ -423,3 +423,119 @@ def test_0013_refuses_a_status_outside_the_list(alembic):
             {"id": uuid.uuid4(), "owner": owner_id},
         )
     engine.dispose()
+
+
+def test_0014_turns_run_and_drive_into_a_run_condition_and_back(alembic):
+    import json
+    import uuid
+
+    command, config = alembic
+    command.upgrade(config, "0013")
+    engine = create_engine(URL)
+    owner_id = uuid.uuid4()
+    lots = {True: "run_and_drive", False: "unknown", None: "unknown"}
+    with engine.begin() as db:
+        db.execute(OWNER, {"id": owner_id})
+        for drives in lots:
+            db.execute(
+                text(
+                    "INSERT INTO assessments (id, owner_id, status, stages, lot, results, "
+                    "attempts, created_at, updated_at) VALUES (:id, :owner, 'done', '{}', "
+                    ":lot, '{}', 0, now(), now())"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "owner": owner_id,
+                    "lot": json.dumps({"run_and_drive": drives}),
+                },
+            )
+        db.execute(text("INSERT INTO price_sources (id, code, title) VALUES (1, 's', 'S')"))
+        db.execute(
+            text(
+                "INSERT INTO hidden_allowances (code, condition, value, min_usd, max_usd, "
+                "description, source_id, valid_from) VALUES ('not_running', "
+                "'run_and_drive', 'false', 300, 2500, 'x', 1, '2026-01-01')"
+            )
+        )
+
+    def stored():
+        with engine.connect() as db:
+            return (
+                sorted(
+                    json.dumps(lot)
+                    for lot in db.execute(text("SELECT lot FROM assessments")).scalars()
+                ),
+                tuple(db.execute(text("SELECT condition, value FROM hidden_allowances")).one()),
+            )
+
+    before = stored()
+    command.upgrade(config, "head")
+    upgraded = stored()
+    command.downgrade(config, "0013")
+    restored = stored()
+    engine.dispose()
+
+    assert upgraded == (
+        sorted(json.dumps({"run_condition": value}) for value in lots.values()),
+        ("run_condition", "does_not_start"),
+    )
+    assert restored[1] == before[1]
+    assert restored[0] == sorted(
+        json.dumps({"run_and_drive": drives}) for drives in (True, None, None)
+    )
+
+
+def test_0015_renames_the_british_codes_and_back(alembic):
+    import json
+    import uuid
+
+    command, config = alembic
+    command.upgrade(config, "0014")
+    engine = create_engine(URL)
+    owner_id = uuid.uuid4()
+    lot = {"fuel_type": "petrol", "description": "petrol engine"}
+    detection = {"label": "Windscreen", "kind": "windscreen", "name": "windscreen"}
+    results = {
+        "parts": [{"detections": [detection]}],
+        "damage": {"damaged_parts": [{"kind": "windscreen", "damage": [{"type": "flat_tyre"}]}]},
+        "advice": {"summary": "The windscreen is cracked."},
+    }
+    with engine.begin() as db:
+        db.execute(OWNER, {"id": owner_id})
+        db.execute(text("INSERT INTO part_kinds (code, paintable) VALUES ('windscreen', false)"))
+        db.execute(
+            text(
+                "INSERT INTO assessments (id, owner_id, status, stages, lot, results, "
+                "attempts, created_at, updated_at) VALUES (:id, :owner, 'done', '{}', "
+                ":lot, :results, 0, now(), now())"
+            ),
+            {
+                "id": uuid.uuid4(),
+                "owner": owner_id,
+                "lot": json.dumps(lot),
+                "results": json.dumps(results),
+            },
+        )
+
+    def stored():
+        with engine.connect() as db:
+            return (
+                tuple(db.execute(text("SELECT lot, results FROM assessments")).one()),
+                db.execute(text("SELECT code FROM part_kinds")).scalars().all(),
+            )
+
+    command.upgrade(config, "head")
+    upgraded = stored()
+    command.downgrade(config, "0014")
+    restored = stored()
+    engine.dispose()
+
+    (new_lot, new_results), kinds = upgraded
+    assert new_lot == {"fuel_type": "gas", "description": "petrol engine"}
+    assert new_results["parts"][0]["detections"] == [
+        {"label": "Windshield", "kind": "windshield", "name": "windshield"}
+    ]
+    assert new_results["damage"]["damaged_parts"][0]["damage"] == [{"type": "flat_tire"}]
+    assert new_results["advice"] == results["advice"]
+    assert kinds == ["windshield"]
+    assert restored == ((lot, results), ["windscreen"])

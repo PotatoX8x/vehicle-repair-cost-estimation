@@ -1,4 +1,4 @@
-"""Loading the cost catalogue from CSV files, one per table.
+"""Loading the cost catalog from CSV files, one per table.
 
 Rows refer to each other by code, never by database id (``source`` is a
 ``price_sources.code``, ``scope`` a ``vehicle_scopes.code``), so the same
@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from src.cost.snapshot import alternatives
 from src.db import catalogue as tables
-from src.domain.lot import DamageZone, OdometerStatus, TitleType
+from src.domain.lot import DamageZone, OdometerStatus, RunCondition, TitleType
 from src.domain.repair import ACTIONS
 
 Usd = Decimal
@@ -46,7 +46,7 @@ CONDITION_VALUES: dict[str, set[str]] = {
     "damage": {zone.value for zone in DamageZone},
     "title_type": {title.value for title in TitleType},
     "airbags_deployed": {"true", "false"},
-    "run_and_drive": {"true", "false"},
+    "run_condition": {condition.value for condition in RunCondition},
     "keys_present": {"true", "false"},
     "odometer_status": {status.value for status in OdometerStatus},
 }
@@ -442,7 +442,7 @@ def import_rows(
     listed: dict[type, set[str]] | None = None,
     prune: bool = False,
 ) -> Counts:
-    """Validate and upsert CSV rows into one catalogue table.
+    """Validate and upsert CSV rows into one catalog table.
 
     Parameters
     ----------

@@ -24,6 +24,8 @@ def as_fact(rule: AdviceRule) -> dict[str, Any]:
         "source": rule.source_title,
         "source_url": rule.source_url,
         "verified_on": rule.verified_on.isoformat(),
+        # Met by every lot of the country: shown to the user, not given to the model
+        "general": rule.condition is None,
     }
 
 

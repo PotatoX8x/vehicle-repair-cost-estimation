@@ -129,9 +129,9 @@ class JobSettings(Block):
 
 
 class CostSettings(Block):
-    # Price segment for makes the catalogue does not list
+    # Price segment for makes the catalog does not list
     default_segment: str = "mid"
-    # Damage detected with less confidence counts towards the high total only
+    # Damage detected with less confidence counts toward the high total only
     min_confidence: float = Field(0.5, ge=0, le=1)
 
 
@@ -325,7 +325,7 @@ class DamageTuning(Block):
     # decides where a far part lies
     min_width_shown: float = Field(0.35, ge=0, le=1)
     # A named piece smaller than this share of the largest piece chained with it,
-    # lying beside it towards the far side, is kept apart from it: most likely the
+    # lying beside it toward the far side, is kept apart from it: most likely the
     # far part of that name showing beside the near one (a far wheel under the
     # car), not a piece of the near part
     sliver: float = Field(0.1, ge=0, le=1)
@@ -350,7 +350,7 @@ DEFAULT_TUNING = VisionTuning()
 
 
 class VisionSettings(Block):
-    # Without it, the whole photo is analysed
+    # Without it, the whole photo is analyzed
     vehicle: VehicleSettings | None = None
     # Without it, parts are named from their labels only
     orientation: OrientationSettings | None = None

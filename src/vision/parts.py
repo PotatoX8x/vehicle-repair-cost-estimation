@@ -58,7 +58,7 @@ class PartAnalyzer:
         self._tuning = tuning
 
     def analyze(self, frame: Frame) -> dict[str, Any]:
-        """Analyse one photo.
+        """Analyze one photo.
 
         Parameters
         ----------
@@ -73,8 +73,8 @@ class PartAnalyzer:
             ``detections`` (label, kind, confidence, polygon, box, name, side,
             end, conflict, and ``cut`` when the part runs out of the photo) and
             ``orientation`` (azimuth, elevation, confidence,
-            the visible sides and ends, and an ``arrow`` from the car's centre
-            towards its nose for drawing), ``None`` when not known.
+            the visible sides and ends, and an ``arrow`` from the car's center
+            toward its nose for drawing), ``None`` when not known.
         """
         found = [
             d for d in self._segmenter.predict(frame.image) if frame.keeps(d.polygon)

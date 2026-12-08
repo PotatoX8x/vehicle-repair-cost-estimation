@@ -9,16 +9,16 @@ dent,wheel,0,,replace,A bent rim is replaced
 crack,,0,,replace,
 crack,bumper,0,0.1,repair_heavy,Small cracks are plastic-welded
 crack,bumper,0.1,,replace,
-glass_shatter,windscreen,0,,replace,
+glass_shatter,windshield,0,,replace,
 glass_shatter,rear_glass,0,,replace,
 glass_shatter,window,0,,replace,
 broken_lamp,headlight,0,,replace,
 broken_lamp,rear_light,0,,replace,
-flat_tyre,wheel,0,,replace,Priced as a whole wheel
+flat_tire,wheel,0,,replace,Priced as a whole wheel
 dent,grille,0,,replace,Not repairable
 dent,headlight,0,,replace,Not repairable
 dent,rear_light,0,,replace,Not repairable
-dent,windscreen,0,,replace,Not repairable
+dent,windshield,0,,replace,Not repairable
 dent,rear_glass,0,,replace,Not repairable
 dent,window,0,,replace,Not repairable
 dent,license_plate,0,,replace,Not repairable
@@ -26,8 +26,8 @@ scratch,headlight,0,0.3,repair_light,Polished
 scratch,headlight,0.3,,replace,Sealed lens
 scratch,rear_light,0,0.3,repair_light,Polished
 scratch,rear_light,0.3,,replace,Sealed lens
-scratch,windscreen,0,0.1,repair_light,Polished
-scratch,windscreen,0.1,,replace,
+scratch,windshield,0,0.1,repair_light,Polished
+scratch,windshield,0.1,,replace,
 scratch,rear_glass,0,0.1,repair_light,Polished
 scratch,rear_glass,0.1,,replace,
 scratch,window,0,0.1,repair_light,Polished

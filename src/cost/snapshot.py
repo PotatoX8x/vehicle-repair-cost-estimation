@@ -1,4 +1,4 @@
-"""The cost catalogue as it stands on one day, loaded into memory once per estimate."""
+"""The cost catalog as it stands on one day, loaded into memory once per estimate."""
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -35,7 +35,7 @@ def contains_words(text: str | None, words: list[str]) -> bool:
 
 @dataclass(frozen=True)
 class Vehicle:
-    """What the catalogue matches on: the lot's vehicle and its segment."""
+    """What the catalog matches on: the lot's vehicle and its segment."""
 
     segment: str
     make: str | None = None
@@ -245,7 +245,7 @@ class Catalogue:
     scopes : list
         Every vehicle scope.
     prices, times, rates, materials : list
-        Part prices, labour times, labour rates and paint materials, each
+        Part prices, labor times, labor rates and paint materials, each
         with its scope.
     rules : list
         Damage rules.
@@ -286,7 +286,7 @@ def _decimal(value: Any) -> Decimal | None:
 
 
 def load_catalogue(session: Session, on: date) -> Catalogue:
-    """Read the catalogue rows valid on ``on``.
+    """Read the catalog rows valid on ``on``.
 
     Parameters
     ----------

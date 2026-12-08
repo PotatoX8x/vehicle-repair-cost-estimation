@@ -1,7 +1,7 @@
-"""Whether ``settings.yaml`` and the cost catalogue agree on part kinds and
+"""Whether ``settings.yaml`` and the cost catalog agree on part kinds and
 damage types.
 
-The models' classes are mapped to codes in the settings, and the catalogue
+The models' classes are mapped to codes in the settings, and the catalog
 prices by those codes. A code on one side only would leave parts unpriced
 without an error, so the seed command, which runs before the services start,
 refuses such a pair. Kinds the code cannot place are refused when the settings
@@ -16,7 +16,7 @@ from src.settings import VisionSettings
 def catalogue_problems(
     vision: VisionSettings, catalogue_kinds: Iterable[str], ruled_damage: Iterable[str]
 ) -> list[str]:
-    """Codes of the settings the catalogue has no rows for.
+    """Codes of the settings the catalog has no rows for.
 
     Parameters
     ----------

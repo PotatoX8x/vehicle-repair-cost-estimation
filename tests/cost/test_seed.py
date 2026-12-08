@@ -1,4 +1,4 @@
-"""Importing the catalogue from CSV and reading it back for a day."""
+"""Importing the catalog from CSV and reading it back for a day."""
 
 from datetime import date
 from decimal import Decimal
@@ -103,8 +103,8 @@ def test_a_repeated_key_is_rejected(sessions):
 
 
 def test_an_unknown_column_is_rejected(sessions):
-    with sessions() as session, pytest.raises(CatalogueError, match="colour"):
-        import_csv(session, "part_kinds", "code,paintable,colour\nDoor,true,red\n")
+    with sessions() as session, pytest.raises(CatalogueError, match="color"):
+        import_csv(session, "part_kinds", "code,paintable,color\nDoor,true,red\n")
 
 
 def test_an_empty_kind_in_a_key_matches_the_same_row_again(sessions):
@@ -165,8 +165,8 @@ def test_a_row_with_more_cells_than_columns_is_rejected(sessions):
 
 
 def test_an_unknown_column_is_rejected_even_when_empty(sessions):
-    with sessions() as session, pytest.raises(CatalogueError, match="unknown column.*colour"):
-        import_csv(session, "part_kinds", "code,paintable,colour\nDoor,true,\n")
+    with sessions() as session, pytest.raises(CatalogueError, match="unknown column.*color"):
+        import_csv(session, "part_kinds", "code,paintable,color\nDoor,true,\n")
 
 
 def test_an_allowance_value_must_be_one_its_condition_can_take(sessions):
@@ -244,7 +244,7 @@ def test_with_the_shipped_seed_no_damage_a_rule_covers_is_priced_at_zero(session
                 # Damage that does not belong on the part has no rule and is not priced
                 if line.high == 0 and line.reason != message(Code.NO_RULE_APPLIES):
                     free.append((kind, name, share, line.action))
-    # A scratched licence plate is left as it is
+    # A scratched license plate is left as it is
     assert {(k, d) for k, d, _, _ in free} == {("license_plate", "scratch")}
 
 

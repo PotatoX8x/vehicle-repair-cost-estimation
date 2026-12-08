@@ -5,7 +5,7 @@ a van behind, a reflection. The part and damage models would happily describe
 all of them. A general detector (COCO-trained YOLO) finds every vehicle, the
 most prominent one (large and central) is taken as the subject, and the other
 models run on a crop around it. Detections lying mostly outside its mask are
-dropped, which also handles a neighbour overlapping the crop.
+dropped, which also handles a neighbor overlapping the crop.
 """
 
 import math
@@ -21,7 +21,7 @@ from src.vision.schemas import Segmenter
 
 def prominence(box, width: int, height: int) -> float:
     """How much a vehicle looks like the subject: its share of the photo,
-    discounted by its distance from the centre (0 at the centre, 1 in a corner)."""
+    discounted by its distance from the center (0 at the center, 1 in a corner)."""
     x1, y1, x2, y2 = box
     area = max(x2 - x1, 0) * max(y2 - y1, 0) / max(width * height, 1)
     dx = (x1 + x2) / 2 - width / 2
@@ -78,8 +78,8 @@ class VehicleFinder:
         Returns
         -------
         tuple[Frame, dict or None]
-            The frame to analyse, and the subject (``label``, ``confidence``,
-            ``box``, ``polygon`` in stored-photo pixels, the ``crop`` analysed,
+            The frame to analyze, and the subject (``label``, ``confidence``,
+            ``box``, ``polygon`` in stored-photo pixels, the ``crop`` analyzed,
             which is the whole photo when the subject fills most of it, and how
             many ``others`` were ignored). Without a subject the frame is the whole
             photo and the dict is ``None``.

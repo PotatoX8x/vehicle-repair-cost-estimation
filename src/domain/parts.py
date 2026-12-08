@@ -1,6 +1,6 @@
 """Kinds of car part: what each one's code means for placing and naming it.
 
-Codes are the identifiers ``settings.yaml`` and the cost catalogue
+Codes are the identifiers ``settings.yaml`` and the cost catalog
 (``costs/seed/part_kinds.csv``) refer to; display labels live with the model
 classes in ``settings.yaml``. Damage types have codes too, but no geometry:
 they are listed by the damage model's classes and priced by the damage rules.
@@ -54,7 +54,7 @@ PART_KINDS: dict[str, PartKind] = {
     "window": PartKind(("side", "end"), "flank", units=True, name="{end} {side} window"),
     "license_plate": PartKind(("end",), "end", name="{end} license plate"),
     "hood": PartKind(end="front"),
-    "windscreen": PartKind(end="front"),
+    "windshield": PartKind(end="front"),
     "grille": PartKind(end="front"),
     "rear_glass": PartKind(end="rear"),
     "trunk": PartKind(end="rear"),

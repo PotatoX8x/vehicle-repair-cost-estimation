@@ -11,7 +11,7 @@
     "odometer_status": "actual",
     "title_type": "clean",
     "primary_damage": "front_end",
-    "run_and_drive": true,
+    "run_condition": "run_and_drive",
     "keys_present": true,
     "airbags_deployed": false,
     "est_retail_value": 17000,
@@ -48,7 +48,7 @@
       "bumper reinforcement and headlight brackets",
       "right side"
     ],
-    "undamaged_parts": ["hood", "grille", "windscreen", "left mirror", "front left door", "front left wheel"]
+    "undamaged_parts": ["hood", "grille", "windshield", "left mirror", "front left door", "front left wheel"]
   },
   "source": {
     "author": "Guillaume Vachey (Flickr)",

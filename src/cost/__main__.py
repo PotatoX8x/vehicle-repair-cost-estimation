@@ -1,11 +1,11 @@
-"""Load the cost catalogue from CSV.
+"""Load the cost catalog from CSV.
 
     python -m src.cost seed                 costs/seed/*.csv into the database
     python -m src.cost seed --prune         and delete rows the files do not list
-    python -m src.cost seed --if-empty      only into an empty catalogue
+    python -m src.cost seed --if-empty      only into an empty catalog
     python -m src.cost seed --dir other/
 
-Then checks that the catalogue covers the part kinds and damage types of
+Then checks that the catalog covers the part kinds and damage types of
 ``settings.yaml`` (:mod:`src.cost.coverage`), and exits with an error if not.
 """
 
@@ -28,13 +28,13 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m src.cost", description=__doc__.split("\n")[0]
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    seed = commands.add_parser("seed", help="import the catalogue CSV files")
+    seed = commands.add_parser("seed", help="import the catalog CSV files")
     seed.add_argument("--dir", type=Path, default=detect_project_root() / "costs" / "seed")
     seed.add_argument(
         "--prune", action="store_true", help="delete rows the files do not list"
     )
     seed.add_argument(
-        "--if-empty", action="store_true", help="do nothing when the catalogue has rows"
+        "--if-empty", action="store_true", help="do nothing when the catalog has rows"
     )
     args = parser.parse_args(argv)
 
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = make_engine(settings.database.url)
     with make_session_factory(engine)() as session:
         if args.if_empty and not catalogue_is_empty(session):
-            print("The cost catalogue already has rows; nothing imported")
+            print("The cost catalog already has rows; nothing imported")
             return _check_coverage(session, settings.vision)
         try:
             counts = import_directory(session, args.dir, prune=args.prune)
@@ -76,7 +76,7 @@ def _check_coverage(session, vision: VisionSettings) -> int:
     if not problems:
         return 0
     print(
-        f"settings.yaml and the cost catalogue disagree, {len(problems)} problem(s):",
+        f"settings.yaml and the cost catalog disagree, {len(problems)} problem(s):",
         file=sys.stderr,
     )
     for problem in problems:

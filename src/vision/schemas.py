@@ -58,6 +58,6 @@ class Detection:
 
 
 class Segmenter(Protocol):
-    """An instance segmentation model, as the analysers use it."""
+    """An instance segmentation model, as the analyzers use it."""
 
     def predict(self, image: "np.ndarray") -> list[Detection]: ...

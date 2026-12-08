@@ -20,7 +20,7 @@ RUN pip install pip==26.3 && pip install --group api
 COPY settings.yaml ./
 COPY src ./src
 COPY web ./web
-# Cost catalogue seed for the migrate service
+# Cost catalog seed for the migrate service
 COPY costs ./costs
 
 USER appuser

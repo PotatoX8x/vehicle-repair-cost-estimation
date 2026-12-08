@@ -10,7 +10,7 @@ from src.settings import DEFAULT_TUNING
 
 
 def polygon_mask(polygon, origin: tuple[int, int], size: tuple[int, int]) -> np.ndarray:
-    """Rasterise a polygon into a boolean mask covering one window of an image.
+    """Rasterize a polygon into a boolean mask covering one window of an image.
 
     Parameters
     ----------

@@ -4,7 +4,7 @@ hood,true
 roof,true
 trunk,true
 grille,false
-windscreen,false
+windshield,false
 rear_glass,false
 window,false
 headlight,false
